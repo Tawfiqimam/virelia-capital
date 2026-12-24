@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { fmtUsd, ProjectCard, type PublicProject } from "@/components/ui";
+import { fmtUsd, ProjectCard, Reveal, type PublicProject } from "@/components/ui";
 
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<PublicProject[]>([]);
@@ -57,7 +57,7 @@ export default function ProjectsPage() {
           </div>
           {!loaded ? <p className="muted">Loading projects.</p> : filtered.length ? (
             <div className="grid grid3">
-              {filtered.map((p) => <ProjectCard key={p.id} p={p} compare={compare.some((x) => x.id === p.id)} onCompare={toggleCompare} />)}
+              {filtered.map((p, i) => <Reveal key={p.id} delay={(i % 3) * 100}><ProjectCard p={p} compare={compare.some((x) => x.id === p.id)} onCompare={toggleCompare} /></Reveal>)}
             </div>
           ) : (
             <div className="card"><h3>No project matches your filters</h3><p className="muted">Clear a filter or open a client account to be ready when the next project is published.</p></div>

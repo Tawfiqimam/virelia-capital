@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import QRCode from "qrcode";
 import { ArrowRight, Star } from "lucide-react";
 
@@ -23,6 +23,72 @@ export function LogoMark({ size = 40 }: { size?: number }) {
         <path d="M7.5 4 L12 13 L16.5 4" stroke="#25d69a" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </span>
+  );
+}
+export function Reveal({ children, delay = 0, className = "" }: { children: ReactNode; delay?: number; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === "undefined") { setSeen(true); return; }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { setSeen(true); io.disconnect(); }
+    }, { threshold: 0.12 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className={`scrollreveal ${seen ? "seen" : ""} ${className}`}
+      style={{ transitionDelay: `${delay}ms` }}>{children}</div>
+  );
+}
+export function CountUp({ value, money = false, suffix = "" }: { value: number; money?: boolean; suffix?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let raf = 0;
+    const start = () => {
+      const t0 = performance.now();
+      const dur = 1400;
+      const step = (t: number) => {
+        const k = Math.min(1, (t - t0) / dur);
+        const eased = 1 - Math.pow(1 - k, 3);
+        setShown(Math.round(value * eased));
+        if (k < 1) raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+    };
+    if (typeof IntersectionObserver === "undefined" ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches) { setShown(value); return; }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { start(); io.disconnect(); }
+    }, { threshold: 0.3 });
+    io.observe(el);
+    return () => { io.disconnect(); cancelAnimationFrame(raf); };
+  }, [value]);
+  return <span ref={ref}>{money ? fmtUsd(shown) : shown.toLocaleString("en-US")}{suffix}</span>;
+}
+export function Tilt({ children, className = "", max = 7 }: { children: ReactNode; className?: string; max?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  function move(e: React.PointerEvent) {
+    const el = ref.current;
+    if (!el || e.pointerType !== "mouse") return;
+    const r = el.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width - 0.5;
+    const y = (e.clientY - r.top) / r.height - 0.5;
+    el.style.transform = `perspective(1100px) rotateX(${(-y * max).toFixed(2)}deg) rotateY(${(x * max).toFixed(2)}deg) translateY(-3px)`;
+    el.style.setProperty("--mx", `${((x + 0.5) * 100).toFixed(1)}%`);
+    el.style.setProperty("--my", `${((y + 0.5) * 100).toFixed(1)}%`);
+  }
+  function leave() {
+    const el = ref.current;
+    if (el) el.style.transform = "";
+  }
+  return (
+    <div ref={ref} className={`tilt ${className}`} onPointerMove={move} onPointerLeave={leave}>{children}</div>
   );
 }
 export function Change({ pct }: { pct: number }) {
@@ -87,9 +153,20 @@ export function ProjectCard({ p, compare, onCompare }: {
   p: PublicProject; compare?: boolean; onCompare?: (p: PublicProject) => void;
 }) {
   const pct = p.allocationCents > 0 ? Math.min(100, (p.raisedCents / p.allocationCents) * 100) : 0;
+  const accent = p.sector.toLowerCase().includes("health") ? "#0a9d6e"
+    : p.sector.toLowerCase().includes("hospitality") || p.sector.toLowerCase().includes("restaurant") ? "#c9a24b"
+    : p.sector.toLowerCase().includes("energy") ? "#1d9e75"
+    : p.sector.toLowerCase().includes("technology") ? "#3b82c4" : "#0d3a5c";
   return (
-    <article className="card hover reveal">
-      {p.image ? <img className="projectimg" src={p.image} alt={p.name} loading="lazy" /> : null}
+    <Tilt className="tiltwrap">
+    <article className="card projectcard" style={{ "--accent": accent } as CSSProperties}>
+      {p.image ? (
+        <div className="projectimgwrap">
+          <img className="projectimg" src={p.image} alt={p.name} loading="lazy" />
+          <span className="imgshine" aria-hidden />
+          <span className="imgbadge">{p.ticker}</span>
+        </div>
+      ) : null}
       <div className="row">
         <span className="badge">{p.sector}</span>
         <span className="badge navyb">{p.country}</span>
@@ -105,7 +182,7 @@ export function ProjectCard({ p, compare, onCompare }: {
         ))}
       </div>
       <div className="spread small"><span>Raised {fmtUsd(p.raisedCents)}</span><span>{p.backers} backers</span></div>
-      <div className="progress"><i style={{ width: `${pct}%` }} /></div>
+      <div className="progress"><i style={{ width: `${pct}%`, "--w": `${pct}%` } as CSSProperties} /></div>
       <div className="spread small muted"><span>{pct.toFixed(1)}% of allocation</span><span>From {fmtUsd(p.minCents)}</span></div>
       <div className="row" style={{ marginTop: 16 }}>
         <Link className="btn small" href={`/projects/${p.id}`}>View project <ArrowRight size={16} /></Link>
@@ -114,6 +191,7 @@ export function ProjectCard({ p, compare, onCompare }: {
         ) : null}
       </div>
     </article>
+    </Tilt>
   );
 }
 

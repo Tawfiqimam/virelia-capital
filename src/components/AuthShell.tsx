@@ -11,6 +11,18 @@ export function AuthShell({ title, intro, children, footer }: {
       <div className="authvisual">
         <img src="/images/tower.jpg" alt="Financial district tower at night" />
         <div className="authshade" />
+        <div className="orb orb1" aria-hidden />
+        <div className="orb orb2" aria-hidden />
+        <div className="floatcard authfloat1" aria-hidden>
+          <span className="floatlabel">Share projects</span>
+          <b>Building Hospital Restaurant</b>
+          <span className="floatsub">Terms from 1 month to 6 months</span>
+        </div>
+        <div className="floatcard authfloat2" aria-hidden>
+          <span className="floatlabel">Account security</span>
+          <b>Email code plus authenticator</b>
+          <span className="floatsub">Double check before withdrawal</span>
+        </div>
         <div className="authvisualin">
           <div className="eyebrow">Global Investment Platform</div>
           <h1>Share projects, clear terms, one premium panel.</h1>

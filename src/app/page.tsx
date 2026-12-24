@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowRight, BarChart3, BellRing, Landmark, RefreshCcw, ShieldCheck, Trophy, Users, Wallet } from "lucide-react";
 import { loadState } from "@/lib/store";
 import { publicView } from "@/lib/server";
-import { AreaChart, Change, ProjectCard, Spark } from "@/components/ui";
+import { AreaChart, Change, CountUp, ProjectCard, Reveal, Spark, Tilt } from "@/components/ui";
 import { fmtUsd } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -16,11 +16,16 @@ export default async function HomePage() {
   const indexPoints = pub.stocks.length
     ? pub.stocks[0].points.map((_, i) => pub.stocks.reduce((sum, st) => sum + (st.points[Math.min(i, st.points.length - 1)] || 0), 0))
     : [];
+  const sectors = new Set(pub.projects.map((p) => p.sector)).size;
   return (
     <>
       <section className="hero">
         <img className="heroimg" src={s.heroImage} alt="Stock exchange trading floor" />
         <div className="heroshade" />
+        <div className="herogrid" aria-hidden />
+        <div className="orb orb1" aria-hidden />
+        <div className="orb orb2" aria-hidden />
+        <div className="orb orb3" aria-hidden />
         <div className="wrap heroin">
           <div className="reveal">
             <div className="eyebrow">Global Investment Platform</div>
@@ -30,23 +35,56 @@ export default async function HomePage() {
               <Link href="/projects" className="btn gold">Explore Share Projects <ArrowRight size={17} /></Link>
               <Link href="/register" className="btn ghost">Open Client Account</Link>
             </div>
+            <div className="herochips">
+              <span><Users size={15} /> <CountUp value={pub.stats.registeredClients} /> registered investors</span>
+              <span><BarChart3 size={15} /> <CountUp value={pub.stats.activeProjects} /> open projects</span>
+              <span><Wallet size={15} /> USDT QR checkout</span>
+            </div>
             <p className="small" style={{ color: "#bfd2e8", marginTop: 18 }}>
               Terms from 1 month to 6 months. Investment starts from $1,000. Secure USDT payment through OxaPay on BEP20 or TRC20. Full tracking inside your client panel.
             </p>
           </div>
-          <div className="glass reveal">
-            <div className="spread">
-              <h3>Market Watchlist</h3>
-              <span className="badge goldb">Reference prices</span>
+          <div className="herostage reveal">
+            <Tilt max={6}>
+              <div className="glass heroglass">
+                <div className="spread">
+                  <h3>Market Watchlist</h3>
+                  <span className="badge goldb">Reference prices</span>
+                </div>
+                <AreaChart points={indexPoints} height={170} label="Combined watchlist movement based on admin maintained reference prices." />
+                <div className="statgrid">
+                  <div className="statbox"><b><CountUp value={pub.stats.registeredClients} /></b><span>Registered investors</span></div>
+                  <div className="statbox"><b><CountUp value={pub.stats.activeProjects} /></b><span>Open share projects</span></div>
+                  <div className="statbox"><b><CountUp value={pub.stats.totalInvestedCents} money /></b><span>Total invested on platform</span></div>
+                  <div className="statbox"><b><CountUp value={pub.stats.settledInvestments} /></b><span>Settled investments</span></div>
+                </div>
+              </div>
+            </Tilt>
+            <div className="floatcard floatcard1" aria-hidden>
+              <span className="floatlabel">Investor count</span>
+              <b><CountUp value={pub.stats.registeredClients} /></b>
+              <span className="floatsub">Live from platform records</span>
             </div>
-            <AreaChart points={indexPoints} height={170} label="Combined watchlist movement based on admin maintained reference prices." />
-            <div className="statgrid">
-              <div className="statbox"><b>{pub.stats.activeProjects}</b><span>Open share projects</span></div>
-              <div className="statbox"><b>{pub.stocks.length}</b><span>Market listings</span></div>
-              <div className="statbox"><b>{fmtUsd(pub.stats.totalInvestedCents)}</b><span>Total invested on platform</span></div>
-              <div className="statbox"><b>{pub.stats.settledInvestments}</b><span>Settled investments</span></div>
+            <div className="floatcard floatcard2" aria-hidden>
+              <span className="floatlabel">Terms</span>
+              <b>1 to 6 months</b>
+              <span className="floatsub">From $1,000 per project</span>
+            </div>
+            <div className="floatcard floatcard3" aria-hidden>
+              <span className="floatlabel">Payment</span>
+              <b>USDT BEP20 TRC20</b>
+              <span className="floatsub">QR checkout inside the site</span>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section className="counterband">
+        <div className="wrap countergrid">
+          <Reveal><div className="counter"><b><CountUp value={pub.stats.activeProjects} /></b><span>Open share projects</span><p>Across {sectors} sectors with clear terms</p></div></Reveal>
+          <Reveal delay={90}><div className="counter"><b><CountUp value={pub.stats.registeredClients} /></b><span>Registered investors</span><p>{pub.stats.registeredClients > 0 ? "Growing through referral teams" : "Be among the first investors"}</p></div></Reveal>
+          <Reveal delay={180}><div className="counter"><b><CountUp value={pub.stocks.length} /></b><span>Market listings</span><p>Leading companies in the terminal</p></div></Reveal>
+          <Reveal delay={270}><div className="counter"><b><CountUp value={pub.stats.totalInvestedCents} money /></b><span>Total invested</span><p>Recorded live on the platform</p></div></Reveal>
         </div>
       </section>
 
@@ -64,7 +102,7 @@ export default async function HomePage() {
           </div>
           {shown.length ? (
             <div className="grid grid3" style={{ marginTop: 28 }}>
-              {shown.map((p) => <ProjectCard key={p.id} p={p} />)}
+              {shown.map((p, i) => <Reveal key={p.id} delay={i * 110}><ProjectCard p={p} /></Reveal>)}
             </div>
           ) : (
             <div className="card" style={{ marginTop: 28 }}>
@@ -85,7 +123,7 @@ export default async function HomePage() {
           </p>
           <div className="grid grid4" style={{ marginTop: 28 }}>
             {gainers.map((st) => (
-              <div className="glass" key={st.id}>
+              <div className="glass marketcard" key={st.id}>
                 <div className="spread"><b>{st.ticker}</b><Change pct={st.changePct} /></div>
                 <p className="small" style={{ color: "#bfd2e8", margin: "6px 0" }}>{st.company}</p>
                 <div className="bigstat" style={{ color: "#fff", fontSize: 25 }}>{fmtUsd(st.priceCents)}</div>
@@ -108,11 +146,11 @@ export default async function HomePage() {
               const icons = [Users, BarChart3, Wallet, Landmark];
               const Icon = icons[idx % icons.length];
               return (
-                <div className="card hover" key={step.title}>
+                <Reveal key={step.title} delay={idx * 100}><div className="card hover stepcard">
                   <Icon size={30} color="var(--emerald2)" />
                   <h3 style={{ marginTop: 14 }}>{step.title}</h3>
                   <p className="muted">{step.text}</p>
-                </div>
+                </div></Reveal>
               );
             })}
           </div>
