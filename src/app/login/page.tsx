@@ -33,7 +33,7 @@ export default function LoginPage() {
         {busy ? "Signing in" : "Sign in to my panel"}
       </button>
       <p className="small muted" style={{ marginTop: 14 }}>
-        Forgot your password? Contact support from the email address on your account and the admin will help you restore access safely.
+        Forgot your password? Contact support from the email address on your account and our team will help you restore access safely.
       </p>
     </AuthShell>
   );

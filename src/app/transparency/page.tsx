@@ -49,8 +49,8 @@ export default async function TransparencyPage() {
             <div className="card">
               <h3>How settlement works</h3>
               <p className="muted">
-                When an investment reaches maturity it enters the settlement queue. The admin reviews the project result and approves the payout amount to the client balance.
-                The client then requests withdrawal to a personal wallet and the admin records the transaction reference after payment.
+                When an investment reaches maturity it enters the settlement queue. Our team reviews the project result and approves the payout amount to the client balance.
+                The client then requests withdrawal to a personal wallet and our team records the transaction reference after the transfer.
               </p>
               <p className="muted">
                 Target returns are objectives for each term and are not guaranteed. The figures above show activity recorded so far and do not promise future results.

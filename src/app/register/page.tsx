@@ -76,7 +76,7 @@ function RegisterForm() {
   const paused = emailVerificationEnabled === true && emailReady === false;
   return (
     <AuthShell title="Open your account"
-      intro="Choose share projects, invest from 1 month to 6 months and track every payment inside your panel."
+      intro="Choose share projects, invest from 1 month to 6 months and track every transfer inside your panel."
       footer={<>Already registered? <Link href="/login" style={{ fontWeight: 800, color: "var(--emerald2)" }}>Sign in</Link></>}>
       {!registrationOpen ? <div className="notice info">New account registration is currently switched off. Please contact support.</div> : null}
       {paused ? <div className="notice info">Account opening is paused until email verification is configured. Please contact support.</div> : null}

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { loadState } from "@/lib/store";
 import { publicView } from "@/lib/server";
-import { AreaChart, InvestBox } from "@/components/ui";
+import { AreaChart } from "@/components/ui";
 import { fmtDate, fmtUsd } from "@/lib/format";
 import AskBox from "./AskBox";
 
@@ -51,7 +51,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
               </div>
               <div className="progress"><i style={{ width: `${pct}%` }} /></div>
               <p className="small muted">
-                Your term begins on the day payment is confirmed. At maturity your investment enters the settlement queue and the admin approves payment of principal plus any approved return to your balance.
+                Your term begins on the day your investment is confirmed. At maturity your investment enters the settlement queue and our team reviews settlement of principal plus any approved return to your account balance.
               </p>
             </div>
             <div className="card" style={{ marginTop: 20 }}>
@@ -61,7 +61,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
                   <div className="spread"><b>{u.title}</b><span className="small muted">{fmtDate(u.createdAt)}</span></div>
                   <p className="muted">{u.body}</p>
                 </div>
-              )) : <p className="muted">The admin will publish progress updates for this project here as capital is deployed.</p>}
+              )) : <p className="muted">Our team will publish progress updates for this project here as capital is deployed.</p>}
             </div>
             <div className="card" style={{ marginTop: 20 }}>
               <h3>Questions and answers</h3>
@@ -76,10 +76,19 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
             <div style={{ marginTop: 20 }}><AskBox projectId={p.id} /></div>
           </div>
           <div style={{ position: "sticky", top: 120 }}>
-            <InvestBox project={p} gatewayConfigured={pub.settings.gatewayConfigured} enableBep20={pub.settings.enableBep20} enableTrc20={pub.settings.enableTrc20} />
+            <div className="card investinvite">
+              <span className="badge">Minimum {fmtUsd(p.minCents)}</span>
+              <h3 style={{ marginTop: 14 }}>Invest in {p.name}</h3>
+              <p className="muted">Open your account or sign in to choose your amount and term, then confirm your investment through secure checkout inside your client panel.</p>
+              <div className="row" style={{ marginTop: 16 }}>
+                <Link href="/register" className="btn gold">Open Account</Link>
+                <Link href="/login" className="btn ghost">Sign In</Link>
+              </div>
+              <p className="small muted" style={{ marginTop: 14 }}>Your balance, term countdown, settlement and commission records stay together in one premium panel.</p>
+            </div>
             <div className="card" style={{ marginTop: 18 }}>
               <h3>Before you invest</h3>
-              <p className="muted small">Target return is an objective for the chosen term. It is not guaranteed and capital is at risk. Settlement at maturity requires admin approval. Read the risk disclosure for the full picture.</p>
+              <p className="muted small">Target return is an objective for the chosen term. It is not guaranteed and capital is at risk. Settlement at maturity requires team review. Read the risk disclosure for the full picture.</p>
               <Link href="/risk" className="btn light small">Read Risk Disclosure</Link>
             </div>
           </div>

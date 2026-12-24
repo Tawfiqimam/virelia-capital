@@ -12,7 +12,7 @@ export default async function FaqPage() {
         <div className="wrap">
           <div className="eyebrow">Support</div>
           <h1 style={{ fontSize: "clamp(32px,4.6vw,48px)" }}>Frequently asked questions</h1>
-          <p className="muted">Clear answers about accounts, payments, terms, settlement and withdrawals.</p>
+          <p className="muted">Clear answers about accounts, transfers, terms, settlement and withdrawals.</p>
         </div>
       </section>
       <section className="section">

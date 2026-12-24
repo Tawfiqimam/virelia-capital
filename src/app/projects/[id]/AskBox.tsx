@@ -21,7 +21,7 @@ export default function AskBox({ projectId }: { projectId: string }) {
   return (
     <div className="card">
       <h3>Ask a question</h3>
-      <p className="muted small">Questions are answered by the admin in public so every investor can read the answer. You need a client account to ask.</p>
+      <p className="muted small">Questions are answered by our team in public so every investor can read the answer. You need a client account to ask.</p>
       <div className="field">
         <label htmlFor="question">Your question</label>
         <textarea id="question" rows={3} value={question} onChange={(e) => setQuestion(e.target.value)} />

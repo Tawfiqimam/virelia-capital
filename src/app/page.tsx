@@ -28,7 +28,7 @@ export default async function HomePage() {
             </div>
             <div className="herochips">
               <span><ShieldCheck size={15} /> Secure client panel</span>
-              <span><Wallet size={15} /> USDT QR checkout</span>
+              <span><Wallet size={15} /> Secure QR checkout</span>
               <span><BarChart3 size={15} /> Terms 1 to 6 months</span>
             </div>
             <div className="truststats">
@@ -37,7 +37,7 @@ export default async function HomePage() {
               <div><b><CountUp value={pub.stats.totalInvestedCents} money /></b><span>Total invested</span></div>
             </div>
             <p className="small muted" style={{ marginTop: 16 }}>
-              Investment starts from $1,000. Secure USDT payment through OxaPay on BEP20 or TRC20. Target returns are objectives for each term and are not guaranteed.
+              Investment starts from $1,000. Secure checkout inside your client panel. Target returns are objectives for each term and are not guaranteed.
             </p>
           </div>
           <div className="herocollage reveal" aria-hidden>
@@ -95,7 +95,7 @@ export default async function HomePage() {
           ) : (
             <div className="card" style={{ marginTop: 28 }}>
               <h3>New projects are being prepared</h3>
-              <p className="muted">Open a client account and you will see each new share project here as soon as the admin publishes it.</p>
+              <p className="muted">Open a client account and you will see each new share project here as soon as our team publishes it.</p>
               <Link href="/register" className="btn">Open Account</Link>
             </div>
           )}
@@ -145,7 +145,7 @@ export default async function HomePage() {
           </div>
           <div className="grid grid3" style={{ marginTop: 20 }}>
             <div className="card"><RefreshCcw size={26} color="var(--emerald2)" /><h3 style={{ marginTop: 12 }}>Smart Auto Invest</h3><p className="muted">Set your amount, term, sector and risk preference. When your balance and a matching open project are ready, the system invests and notifies you. Pause it at any time.</p></div>
-            <div className="card"><BellRing size={26} color="var(--emerald2)" /><h3 style={{ marginTop: 12 }}>Project updates and answers</h3><p className="muted">Follow progress posts from the admin and ask questions directly on each project page. Answers appear in public for every investor.</p></div>
+            <div className="card"><BellRing size={26} color="var(--emerald2)" /><h3 style={{ marginTop: 12 }}>Project updates and answers</h3><p className="muted">Follow progress posts from our team and ask questions directly on each project page. Answers appear in public for every investor.</p></div>
             <div className="card"><ShieldCheck size={26} color="var(--emerald2)" /><h3 style={{ marginTop: 12 }}>Transparent records</h3><p className="muted">Every deposit, investment, settlement and withdrawal is written to your ledger with a running balance you can audit at any time.</p></div>
           </div>
         </div>
@@ -250,7 +250,7 @@ export default async function HomePage() {
               <div className="kicker">Market Watchlist Companies</div>
               <h2>Leading companies tracked in the market terminal</h2>
               <p className="muted" style={{ maxWidth: 720 }}>
-                Reference prices are maintained by the admin. Company names are shown for market reference only and do not imply affiliation or endorsement.
+                Reference prices are maintained by our team. Company names are shown for market reference only and do not imply affiliation or endorsement.
               </p>
             </div>
             <Link href="/market" className="btn light">Open Market Terminal</Link>

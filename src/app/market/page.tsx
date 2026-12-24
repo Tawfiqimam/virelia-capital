@@ -42,7 +42,7 @@ export default function MarketPage() {
           <div className="eyebrow">Stock Market Terminal</div>
           <h1 style={{ fontSize: "clamp(32px,4.6vw,48px)" }}>Leading companies at a glance</h1>
           <p className="muted" style={{ maxWidth: 720 }}>
-            Reference prices are maintained by the admin and can differ from the live exchange price. Company names are shown for market reference only and do not imply affiliation or endorsement.
+            Reference prices are maintained by our team and can differ from the live exchange price. Company names are shown for market reference only and do not imply affiliation or endorsement.
           </p>
         </div>
       </section>
@@ -69,7 +69,7 @@ export default function MarketPage() {
                   <Change pct={selected.changePct} />
                 </div>
               </div>
-              <AreaChart points={selected.points} height={210} label="Reference price history maintained by the admin." />
+              <AreaChart points={selected.points} height={210} label="Reference price history maintained by our team." />
             </div>
           ) : null}
           <div className="card" style={{ marginBottom: 20 }}>

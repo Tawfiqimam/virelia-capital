@@ -60,7 +60,7 @@ export default function CalculatorPage() {
               <div className="statbox" style={{ background: "#f0f5fb" }}><b style={{ color: "var(--navy)" }}>{fmtUsd(monthly)}</b><span style={{ color: "var(--muted)" }}>Expected monthly share</span></div>
             </div>
             <p className="small muted" style={{ marginTop: 16 }}>
-              This is a target calculation only. Returns are not guaranteed, settlement requires admin approval at maturity and capital is at risk.
+              This is a target calculation only. Returns are not guaranteed, settlement requires team review at maturity and capital is at risk.
             </p>
             {project ? <Link href={`/projects/${project.id}`} className="btn gold">Invest in this project</Link> : null}
           </div>

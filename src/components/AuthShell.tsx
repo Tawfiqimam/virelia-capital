@@ -26,13 +26,13 @@ export function AuthShell({ title, intro, children, footer }: {
         <div className="authvisualin">
           <div className="eyebrow">Global Investment Platform</div>
           <h1>Share projects, clear terms, one premium panel.</h1>
-          <p>Invest from $1,000 for 1 month to 6 months. Pay with USDT on BEP20 or TRC20 and track every payment, settlement and commission in real time.</p>
+          <p>Invest from $1,000 for 1 month to 6 months. Confirm your investment through secure checkout and track every transfer, settlement and commission in real time.</p>
           <div className="authchart" aria-hidden>
             {bars.map((h, i) => <span key={i} style={{ height: `${h}%`, animationDelay: `${i * 0.12}s` }} />)}
           </div>
           <div className="authpoints">
             <span><ShieldCheck size={17} /> Secure account access</span>
-            <span><Wallet size={17} /> USDT QR checkout</span>
+            <span><Wallet size={17} /> Secure QR checkout</span>
             <span><TrendingUp size={17} /> Top Investors ranking</span>
           </div>
         </div>

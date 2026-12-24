@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { decryptSecret, hashToken } from "./security";
 import { configuredSiteUrl } from "./site";
 import { emailConfig } from "./email";
+import { cleanFrontText } from "./frontText";
 import { loadState, storageKind } from "./store";
 import {
   clubTierFor, initialsOf, investorRanking, projectBackers, projectRaisedCents,
@@ -54,13 +55,21 @@ export function rankingView(state: State) {
     }));
 }
 
+
+const cleanList = <T extends object>(items: T[], fields: string[]): T[] =>
+  items.map((item) => {
+    const copy: Record<string, unknown> = { ...(item as Record<string, unknown>) };
+    for (const field of fields) if (typeof copy[field] === "string") copy[field] = cleanFrontText(copy[field]);
+    return copy as T;
+  });
+
 export function publicView(state: State) {
   const s = state.settings;
   const now = new Date().toISOString();
   return {
     settings: {
-      siteName: s.siteName, logoText: s.logoText, tagline: s.tagline,
-      heroTitle: s.heroTitle, heroSub: s.heroSub, heroImage: s.heroImage,
+      siteName: cleanFrontText(s.siteName), logoText: cleanFrontText(s.logoText), tagline: cleanFrontText(s.tagline),
+      heroTitle: cleanFrontText(s.heroTitle), heroSub: cleanFrontText(s.heroSub), heroImage: s.heroImage,
       supportEmail: s.supportEmail, minDepositCents: s.minDepositCents,
       minWithdrawCents: s.minWithdrawCents, withdrawFeePct: s.withdrawFeePct,
       maintenance: s.maintenance, minInvestmentCents: s.minInvestmentCents,
@@ -68,26 +77,26 @@ export function publicView(state: State) {
       referralMinInvestmentCents: s.referralMinInvestmentCents,
       checkoutMode: s.checkoutMode, enableBep20: s.enableBep20, enableTrc20: s.enableTrc20,
       paymentLifetimeMinutes: s.paymentLifetimeMinutes,
-      aboutText: s.aboutText, howSteps: s.howSteps, footerText: s.footerText,
-      socialLinks: s.socialLinks, sectors: s.sectors,
-      registrationEnabled: s.registrationEnabled, legalPages: s.legalPages, rankingEnabled: s.rankingEnabled,
-      clubTiers: s.clubTiers, gatewayConfigured: Boolean(s.oxapayKeyEnc),
+      aboutText: cleanFrontText(s.aboutText), howSteps: cleanList(s.howSteps, ["title", "text"]), footerText: cleanFrontText(s.footerText),
+      socialLinks: s.socialLinks, sectors: s.sectors.map(cleanFrontText),
+      registrationEnabled: s.registrationEnabled, legalPages: { terms: cleanFrontText(s.legalPages?.terms), privacy: cleanFrontText(s.legalPages?.privacy), risk: cleanFrontText(s.legalPages?.risk) }, rankingEnabled: s.rankingEnabled,
+      clubTiers: cleanList(s.clubTiers, ["name"]), gatewayConfigured: Boolean(s.oxapayKeyEnc),
       emailConfigured: emailConfig(state).configured,
       emailVerificationEnabled: s.emailVerificationEnabled === true,
       sandbox: s.oxapaySandbox,
     },
-    projects: state.projects.filter((p) => p.status !== "draft" && p.status !== "archived").sort((a, b) => a.sortOrder - b.sortOrder).map((p) => ({
+    projects: cleanList(state.projects.filter((p) => p.status !== "draft" && p.status !== "archived").sort((a, b) => a.sortOrder - b.sortOrder).map((p) => ({
       ...p, raisedCents: projectRaisedCents(state, p.id), backers: projectBackers(state, p.id),
-    })),
-    stocks: state.stocks.filter((x) => x.status !== "draft" && x.status !== "archived"),
-    faqs: state.faqs,
-    announcements: state.announcements.filter((a) => a.active && (!a.startsAt || a.startsAt <= now) && (!a.endsAt || a.endsAt >= now)),
-    updates: state.updates.slice(0, 50),
-    questions: state.questions.filter((q) => q.answer).slice(0, 100),
+    })), ["name", "company", "sector", "country", "description", "ticker"]),
+    stocks: cleanList(state.stocks.filter((x) => x.status !== "draft" && x.status !== "archived"), ["name", "company", "sector", "ticker"]),
+    faqs: cleanList(state.faqs, ["q", "a"]),
+    announcements: cleanList(state.announcements.filter((a) => a.active && (!a.startsAt || a.startsAt <= now) && (!a.endsAt || a.endsAt >= now)), ["title", "body"]),
+    updates: cleanList(state.updates.slice(0, 50), ["title", "body"]),
+    questions: cleanList(state.questions.filter((q) => q.answer).slice(0, 100), ["userName", "question", "answer"]),
     stats: transparencyStats(state),
     topInvestors: rankingView(state),
-    spotlights: state.spotlights.filter((x) => x.published).sort((a, b) => a.sortOrder - b.sortOrder),
-    partners: state.partners.filter((x) => x.published).sort((a, b) => a.sortOrder - b.sortOrder),
+    spotlights: cleanList(state.spotlights.filter((x) => x.published).sort((a, b) => a.sortOrder - b.sortOrder), ["name", "title", "quote", "country"]),
+    partners: cleanList(state.partners.filter((x) => x.published).sort((a, b) => a.sortOrder - b.sortOrder), ["name", "description", "country"]),
     ownerSetupOpen: !state.users.some((u) => u.role === "admin"),
     storage: storageKind(),
   };

@@ -94,7 +94,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <p><Link href="/register">Open Account</Link></p>
                 <p><Link href="/login">Client Sign In</Link></p>
                 <p><Link href="/app">Client Panel</Link></p>
-                <p><Link href="/admin">Admin Panel</Link></p>
+                
               </div>
               <div>
                 <h3 style={{ color: "#fff" }}>Company</h3>
@@ -107,9 +107,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <hr style={{ borderColor: "rgba(255,255,255,.14)", margin: "30px 0 18px" }} />
             <p className="small">
               Investing involves risk. Target returns shown on project pages are objectives set for each term and are not guaranteed.
-              Capital can fall in value and settlement depends on project performance and admin approval at maturity.
+              Capital can fall in value and settlement depends on project performance and team review at maturity.
               Company names in the stock market watchlist are shown for market reference only and do not imply affiliation, partnership or endorsement.
-              Watchlist prices are reference prices maintained by the admin and can differ from the live exchange price.
+              Watchlist prices are reference prices maintained by our team and can differ from the live exchange price.
             </p>
             <p className="small">Copyright {new Date().getFullYear()} {s.siteName}. All rights reserved.</p>
           </div>

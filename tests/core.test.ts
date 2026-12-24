@@ -396,3 +396,15 @@ describe("state migration", () => {
     expect(again.users[0].referralCode).toBe(migrated.users[0].referralCode);
   });
 });
+
+describe("front text cleanup", () => {
+  it("removes internal and checkout network wording from stored front content", async () => {
+    const { cleanFrontText } = await import("../src/lib/frontText");
+    const cleaned = cleanFrontText(
+      "Pay with USDT on BEP20 or TRC20 through OxaPay. The admin approves payment after admin approval. Admin Panel payment USDT OxaPay admin",
+    );
+    expect(cleaned).not.toMatch(/admin|oxapay|payment|usdt|trc20|bep20/i);
+    expect(cleaned).toContain("secure checkout");
+    expect(cleaned).toContain("our team");
+  });
+});
