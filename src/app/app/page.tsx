@@ -25,6 +25,29 @@ export default function ClientPanel() {
   const [search, setSearch] = useState("");
   const [purchaseFilter, setPurchaseFilter] = useState("all");
   const [nowTs, setNowTs] = useState(0);
+  const [buySel, setBuySel] = useState<Any | null>(null);
+  const [buyBusy, setBuyBusy] = useState(false);
+  const [buyErr, setBuyErr] = useState("");
+  const [showDirect, setShowDirect] = useState(false);
+  const [success, setSuccess] = useState<Any | null>(null);
+  const [toast, setToast] = useState("");
+  function copyReferral() {
+    navigator.clipboard?.writeText(`${window.location.origin}/register?ref=${user.referralCode}`);
+    setToast("Referral link copied.");
+    setTimeout(() => setToast(""), 2600);
+  }
+  async function confirmBuy() {
+    if (!buySel) return;
+    setBuyBusy(true); setBuyErr("");
+    try {
+      const d = await api("investBalance", { projectId: buySel.project.id, amountCents: buySel.amountCents, termMonths: buySel.termMonths });
+      const maturity = new Date(); maturity.setMonth(maturity.getMonth() + buySel.termMonths);
+      setSuccess({ name: buySel.project.name, amountCents: buySel.amountCents, maturityAt: d.maturityAt || maturity.toISOString() });
+      setBuySel(null); setShowDirect(false);
+      await load();
+    } catch (e) { setBuyErr(e instanceof Error ? e.message : "Purchase could not complete."); }
+    setBuyBusy(false);
+  }
   const load = useCallback(async () => {
     const res = await fetch("/api/state?scope=client");
     if (!res.ok) { window.location.href = "/login"; return; }
@@ -138,13 +161,10 @@ export default function ClientPanel() {
               </div>
             </div>
             <div className="cpheadside">
-              <span className="small muted">Your referral code</span>
-              <b className="cpcode">{user.referralCode}</b>
-              <div className="row">
-                <button className="btn small" onClick={() => { navigator.clipboard?.writeText(`${window.location.origin}/register?ref=${user.referralCode}`); setMsg("Referral link copied."); }}>Copy referral link</button>
-                <button className="btn small gold" onClick={() => setTab("Wallet")}>Deposit</button>
-                <button className="btn small ghost" onClick={() => run(async () => { await api("logout"); window.location.href = "/"; }, "Signed out.")}>Sign out</button>
-              </div>
+              <button className="referchip" onClick={copyReferral} title="Copy referral link">
+                <span>Refer</span><b>{user.referralCode}</b><span aria-hidden>⧉</span>
+              </button>
+              <button className="btn small ghost" onClick={() => run(async () => { await api("logout"); window.location.href = "/"; }, "Signed out.")}>Sign out</button>
             </div>
           </div>
         </div>
@@ -171,10 +191,9 @@ export default function ClientPanel() {
                   </p>
                 </div>
                 <div className="row">
-                  <button className="btn gold" onClick={() => setTab("Wallet")}>Deposit</button>
                   <button className="btn" onClick={() => setTab("Invest")}>Invest</button>
-                  <button className="btn light" onClick={() => setTab("Wallet")}>Withdraw</button>
-                  <button className="btn light" onClick={() => setTab("Referrals")}>Refer and earn</button>
+                  <button className="btn light" onClick={() => setTab("Wallet")}>Wallet</button>
+                  <button className="referchip" onClick={copyReferral}><span>Refer</span><b>{user.referralCode}</b><span aria-hidden>⧉</span></button>
                 </div>
               </div>
               <div className="cpbalance">
@@ -183,9 +202,8 @@ export default function ClientPanel() {
                   <div className="cpbalnum"><CountUp value={user.balanceCents} money /></div>
                   <p className="muted" style={{ margin: 0 }}>Portfolio value {fmtUsd(user.balanceCents + invested)}. Purchased shares {fmtUsd(totalPurchased)} in total.</p>
                   <div className="row" style={{ marginTop: 16 }}>
-                    <button className="btn gold" onClick={() => setTab("Wallet")}>Deposit</button>
-                    <button className="btn" onClick={() => setTab("Portfolio")}>View purchased shares</button>
-                    <button className="btn light" onClick={() => setTab("Wallet")}>Withdraw</button>
+                    <button className="btn" onClick={() => setTab("Invest")}>Buy shares</button>
+                    <button className="btn light" onClick={() => setTab("Portfolio")}>View purchased shares</button>
                   </div>
                 </div>
                 <div className="cpbalchart">
@@ -315,19 +333,24 @@ export default function ClientPanel() {
           )}
 
           {tab === "Invest" && (
-            <div className="grid grid2" style={{ alignItems: "start" }}>
-              {(pub.projects || []).filter((p: Any) => p.status === "open").map((p: Any) => (
-                <div key={p.id}>
-                  <ProjectCard p={p as PublicProject} />
-                  <div style={{ marginTop: 14 }}>
-                    <InvestBox project={p as PublicProject} gatewayConfigured={pub.settings.gatewayConfigured} balanceCents={user.balanceCents} onDone={load} enableBep20={pub.settings.enableBep20} enableTrc20={pub.settings.enableTrc20} />
-                  </div>
+            <>
+              <div className="spread" style={{ marginBottom: 14 }}>
+                <div>
+                  <h2 style={{ marginBottom: 2 }}>Buy shares</h2>
+                  <p className="muted" style={{ margin: 0 }}>Wallet balance <b>{fmtUsd(user.balanceCents)}</b>. Choose a share, amount and term, then buy from your balance.</p>
                 </div>
-              ))}
+                <button className="btn small light" onClick={() => setTab("Wallet")}>Open wallet</button>
+              </div>
+              <div className="compactgrid">
+                {(pub.projects || []).filter((p: Any) => p.status === "open").map((p: Any) => (
+                  <CompactShare key={p.id} p={p} balanceCents={user.balanceCents}
+                    onBuy={(amountCents: number, termMonths: number) => { setBuyErr(""); setShowDirect(false); setBuySel({ project: p, amountCents, termMonths }); }} />
+                ))}
+              </div>
               {!(pub.projects || []).some((p: Any) => p.status === "open") ? (
-                <div className="card"><h3>New projects are being prepared</h3><p className="muted">Open projects will appear here as soon as the admin publishes them.</p></div>
+                <div className="card"><h3>New projects are being prepared</h3><p className="muted">Open projects will appear here as soon as they are published.</p></div>
               ) : null}
-            </div>
+            </>
           )}
 
           {tab === "Portfolio" && (
@@ -356,18 +379,35 @@ export default function ClientPanel() {
                 const proj = projectOf(i.projectId);
                 const left = Math.max(0, Math.ceil((new Date(i.maturityAt).getTime() - nowTs) / 864e5));
                 return (
-                  <div className="card cppurchase" key={i.id} style={{ marginBottom: 16, animationDelay: `${Math.min(idx, 8) * 90}ms` }}>
+                  <div className="card cppurchase certcard" key={i.id} style={{ marginBottom: 16, animationDelay: `${Math.min(idx, 8) * 90}ms` }}>
                     {proj?.image ? (
                       <div className="cppurchaseimgwrap">
                         <img className="cppurchaseimg" src={proj.image} alt={proj.name} />
                         <span className="cppurchaseshine" aria-hidden />
                         <span className="cpdaysbadge">{i.status === "settled" ? "Settled" : `${left} days left`}</span>
+                        <span className="certbadge" aria-hidden>Premium share</span>
+                        <span className="certdepth" aria-hidden />
                       </div>
                     ) : null}
                     <div className="cppurchaseamounts">
                       <span><small>Amount purchased</small><b>{fmtUsd(i.amountCents)}</b></span>
                       <span><small>Target payout</small><b className="cptarget">{fmtUsd(i.amountCents + i.expectedReturnCents)}</b></span>
                       <span><small>Maturity</small><b>{fmtDate(i.maturityAt)}</b></span>
+                    </div>
+                    <div className="certrow">
+                      <div className="certring" role="img" aria-label={`${done.toFixed(0)} percent of term complete`}>
+                        <svg viewBox="0 0 64 64">
+                          <circle className="certringtrack" cx="32" cy="32" r="27" />
+                          <circle className="certringfill" cx="32" cy="32" r="27"
+                            strokeDasharray={2 * Math.PI * 27}
+                            strokeDashoffset={2 * Math.PI * 27 * (1 - (i.status === "active" ? done : 100) / 100)} />
+                        </svg>
+                        <b>{done.toFixed(0)}%</b><small>term</small>
+                      </div>
+                      <div>
+                        <div className="eyebrow">Investment certificate</div>
+                        <p className="muted small" style={{ margin: "2px 0 0" }}>Your share is active in a premium project. Track maturity and target payout here.</p>
+                      </div>
                     </div>
                     <div className="spread">
                       <div><h3>{projectName(i.projectId)}</h3>
@@ -452,8 +492,8 @@ export default function ClientPanel() {
             <>
               <div className="grid grid2" style={{ alignItems: "start" }}>
                 <div className="card">
-                  <h3>Deposit USDT with OxaPay</h3>
-                  <p className="muted">Balance {fmtUsd(user.balanceCents)}. Minimum deposit {fmtUsd(pub.settings.minDepositCents)}. Choose USDT BEP20 or USDT TRC20. Your balance is credited as soon as OxaPay confirms payment as paid.</p>
+                  <h3>Wallet deposit</h3>
+                  <p className="muted">Balance {fmtUsd(user.balanceCents)}. Minimum deposit {fmtUsd(pub.settings.minDepositCents)}. Choose USDT BEP20 or USDT TRC20. Confirmed deposits add directly to your wallet balance, ready to buy shares.</p>
                   <div className="field"><label>Deposit amount in USD</label><input type="number" min="1" value={deposit} onChange={(e) => setDeposit(e.target.value)} /></div>
                   <NetworkSelect network={depositNetwork} setNetwork={setDepositNetwork} enableBep20={pub.settings.enableBep20} enableTrc20={pub.settings.enableTrc20} />
                   {pub.settings.gatewayConfigured ? (
@@ -571,10 +611,8 @@ export default function ClientPanel() {
                   Level 1 pays {pub.settings.referralRates?.[0] ?? 0}%. Level 2 pays {pub.settings.referralRates?.[1] ?? 0}%. Level 3 pays {pub.settings.referralRates?.[2] ?? 0}%.
                   {pub.settings.referralEnabled ? "" : " The referral programme is currently switched off by the admin."}
                 </p>
-                <div className="field"><label>Your referral link</label>
-                  <input readOnly value={`${typeof window !== "undefined" ? window.location.origin : ""}/register?ref=${user.referralCode}`} /></div>
                 <div className="row">
-                  <button className="btn" onClick={() => { navigator.clipboard?.writeText(`${window.location.origin}/register?ref=${user.referralCode}`); setMsg("Referral link copied."); }}>Copy referral link</button>
+                  <button className="referchip" onClick={copyReferral}><span>Refer</span><b>{user.referralCode}</b><span aria-hidden>⧉</span></button>
                   <span className="badge goldb">Code {user.referralCode}</span>
                   <span className="badge">{user.clubTier}</span>
                   {data.upline ? <span className="badge navyb">Your upline {data.upline.name} code {data.upline.referralCode}</span> : <span className="badge navyb">No upline. You joined directly.</span>}
@@ -623,7 +661,63 @@ export default function ClientPanel() {
 
           {tab === "Profile" && <Profile user={user} data={data} onSave={load} setMsg={setMsg} />}
           {tab === "Security" && <SecurityPanel user={user} onSave={load} setMsg={setMsg} />}
-          <nav className="bottomnav" aria-label="Client panel">
+                {buySel ? (
+        <div className="sheetback" role="dialog" aria-modal="true" aria-label="Confirm purchase" onClick={() => !buyBusy && setBuySel(null)}>
+          <div className="buysheet" onClick={(e) => e.stopPropagation()}>
+            <div className="spread"><h3 style={{ margin: 0 }}>Confirm purchase</h3>
+              <button className="btn small light" onClick={() => setBuySel(null)}>Close</button></div>
+            <p className="muted" style={{ margin: "6px 0 14px" }}>{buySel.project.name}. {buySel.project.sector}. {buySel.project.country}.</p>
+            {(() => {
+              const pct = buySel.project.returnsByTerm[String(buySel.termMonths)] ?? 0;
+              const target = buySel.amountCents + Math.round((buySel.amountCents * pct) / 100);
+              const enough = user.balanceCents >= buySel.amountCents;
+              const short = buySel.amountCents - user.balanceCents;
+              return (<>
+                <div className="buyrows">
+                  <span>Amount<b>{fmtUsd(buySel.amountCents)}</b></span>
+                  <span>Term<b>{buySel.termMonths} {buySel.termMonths === 1 ? "month" : "months"}</b></span>
+                  <span>Target return<b>{pct}%</b></span>
+                  <span>Target payout<b>{fmtUsd(target)}</b></span>
+                  <span>Wallet balance<b>{fmtUsd(user.balanceCents)}</b></span>
+                  <span>Balance after<b>{fmtUsd(Math.max(0, user.balanceCents - buySel.amountCents))}</b></span>
+                </div>
+                <p className="small muted">Target return is an objective for the term. It is not guaranteed and capital is at risk.</p>
+                {buyErr ? <div className="notice bad">{buyErr}</div> : null}
+                {enough ? (
+                  <button className="btn gold buyconfirm" disabled={buyBusy} onClick={confirmBuy}>
+                    {buyBusy ? "Buying your share" : `Buy now from wallet balance`}
+                  </button>
+                ) : (<>
+                  <div className="notice info">Your wallet is short by <b>{fmtUsd(short)}</b> for this purchase. Add funds in your wallet, then buy from balance.</div>
+                  <button className="btn gold buyconfirm" onClick={() => { setBuySel(null); setTab("Wallet"); }}>Go to wallet deposit</button>
+                </>)}
+                <button className="btn small light" style={{ marginTop: 10 }} onClick={() => setShowDirect((v) => !v)}>
+                  {showDirect ? "Hide direct checkout" : "Pay directly instead"}
+                </button>
+                {showDirect ? <div style={{ marginTop: 12 }}>
+                  <InvestBox project={buySel.project as PublicProject} gatewayConfigured={pub.settings.gatewayConfigured} balanceCents={user.balanceCents} onDone={load} enableBep20={pub.settings.enableBep20} enableTrc20={pub.settings.enableTrc20} />
+                </div> : null}
+              </>);
+            })()}
+          </div>
+        </div>
+      ) : null}
+      {success ? (
+        <div className="sheetback" role="dialog" aria-modal="true" aria-label="Purchase successful">
+          <div className="buysheet successsheet">
+            <div className="successring" aria-hidden>
+              <svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24" /><path d="M14 27l8 8 16-17" /></svg>
+              {[0,1,2,3,4,5,6,7].map((i) => <i key={i} className={`goldparticle gp${i}`} />)}
+            </div>
+            <h3>Share purchased</h3>
+            <p className="muted">{fmtUsd(success.amountCents)} in {success.name}. Maturity {fmtDate(success.maturityAt)}. Wallet balance is now {fmtUsd(user.balanceCents)}.</p>
+            <button className="btn gold buyconfirm" onClick={() => { setSuccess(null); setTab("Portfolio"); }}>View in portfolio</button>
+            <button className="btn small light" style={{ marginTop: 10 }} onClick={() => setSuccess(null)}>Keep browsing shares</button>
+          </div>
+        </div>
+      ) : null}
+      {toast ? <div className="smarttoast" role="status">{toast}</div> : null}
+<nav className="bottomnav" aria-label="Client panel">
             {["Overview", "Invest", "Portfolio", "Wallet", "Referrals"].map((t) => (
               <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}><span className="cpnavlabel">{t}</span><span className="cpnavdot" aria-hidden /></button>
             ))}
@@ -718,9 +812,7 @@ function Profile({ user, data, onSave, setMsg }: Any) {
           </div>
         </div>
         <div className="cpheadside">
-          <span className="small muted">Referral code</span>
-          <b className="cpcode">{user.referralCode}</b>
-          <button className="btn small" onClick={() => { navigator.clipboard?.writeText(`${window.location.origin}/register?ref=${user.referralCode}`); setMsg("Referral link copied."); }}>Copy referral link</button>
+          <button className="referchip" onClick={() => { navigator.clipboard?.writeText(`${window.location.origin}/register?ref=${user.referralCode}`); setMsg("Referral link copied."); }}><span>Refer</span><b>{user.referralCode}</b><span aria-hidden>⧉</span></button>
         </div>
       </div>
       <h3>Profile and identity verification</h3>
@@ -905,5 +997,40 @@ function SecurityPanel({ user, onSave, setMsg }: Any) {
         </div>
       ) : null}
     </div>
+  );
+}
+
+function CompactShare({ p, balanceCents, onBuy }: Any) {
+  const enabled = [1, 2, 3, 4, 5, 6].filter((t: number) => !p.enabledTerms?.length || p.enabledTerms.includes(t));
+  const [amount, setAmount] = useState(String(Math.max(1000, p.minCents / 100)));
+  const [termMonths, setTermMonths] = useState(enabled[0] || 1);
+  const amountCents = Math.round(Number(amount || 0) * 100);
+  const pct = p.returnsByTerm[String(termMonths)] ?? 0;
+  const funded = p.allocationCents > 0 ? Math.min(100, (p.raisedCents / p.allocationCents) * 100) : 0;
+  return (
+    <article className="compactshare">
+      {p.image ? <img src={p.image} alt={p.name} /> : null}
+      <div className="compactbody">
+        <div className="row" style={{ gap: 6 }}>
+          <span className="badge navyb">{p.sector}</span><span className="badge">{p.country}</span>
+        </div>
+        <h3>{p.name}</h3>
+        <p className="small muted" style={{ margin: 0 }}>{p.company}. From {fmtUsd(p.minCents)}. {funded.toFixed(0)}% funded.</p>
+        <div className="compactbuyrow">
+          <label>Amount<input type="number" min="1" step="1" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
+          <label>Term<select value={termMonths} onChange={(e) => setTermMonths(Number(e.target.value))}>
+            {enabled.map((t: number) => <option key={t} value={t}>{t} {t === 1 ? "month" : "months"}</option>)}
+          </select></label>
+        </div>
+        <div className="spread small">
+          <span>Target <b>{pct}%</b></span>
+          <span className={balanceCents >= amountCents ? "up" : "down"}>{balanceCents >= amountCents ? "Balance covers this" : `Short ${fmtUsd(amountCents - balanceCents)}`}</span>
+        </div>
+        <button className="btn gold compactbuy" disabled={amountCents < p.minCents} onClick={() => onBuy(amountCents, termMonths)}>
+          Buy share
+        </button>
+        <Link href={`/projects/${p.id}`} className="small compactlink">View details</Link>
+      </div>
+    </article>
   );
 }

@@ -408,3 +408,27 @@ describe("front text cleanup", () => {
     expect(cleaned).toContain("our team");
   });
 });
+
+describe("wallet balance purchase", () => {
+  it("deposit credits wallet, balance buy deducts and pays commission", () => {
+    const state = seedState();
+    const referrer = client(state); referrer.id = "usr_ref"; referrer.email = "ref@example.com";
+    const buyer = client(state); buyer.id = "usr_buyer"; buyer.email = "buyer@example.com"; buyer.referredBy = referrer.id;
+    credit(state, buyer, 150000, "deposit_oxapay", "pay_dep", "Deposit confirmed");
+    expect(buyer.balanceCents).toBe(150000);
+    credit(state, buyer, -100000, "investment", state.projects[0].id, "Invested from wallet balance");
+    const inv = startInvestment(state, buyer, state.projects[0], 100000, 3, "balance");
+    expect(buyer.balanceCents).toBe(50000);
+    expect(inv.status).toBe("active");
+    expect(referrer.balanceCents).toBe(5000);
+    expect(state.commissions).toHaveLength(1);
+    expect(state.ledger.some((l) => l.type === "investment" && l.amountCents === -100000)).toBe(true);
+  });
+  it("insufficient wallet balance cannot cover the purchase amount", () => {
+    const state = seedState();
+    const buyer = client(state);
+    credit(state, buyer, 40000, "deposit_oxapay", "pay_dep2", "Deposit confirmed");
+    expect(buyer.balanceCents).toBeLessThan(100000);
+    expect(100000 - buyer.balanceCents).toBe(60000);
+  });
+});
