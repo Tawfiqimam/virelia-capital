@@ -211,7 +211,7 @@ export default function ClientPanel() {
                 ))}
                 {search.trim() && !searchResults.length ? <p className="muted">Nothing matched your search. Try a sector such as Real Estate or a ticker such as AAPL.</p> : null}
               </div>
-              <div className="grid grid4">
+              <div className="grid grid4 cpstatsgrid">
                 <div className="card cpstat"><div className="bigstat"><CountUp value={user.balanceCents + invested} money /></div><p className="muted">Portfolio value</p></div>
                 <div className="card cpstat"><div className="bigstat"><CountUp value={user.balanceCents} money /></div><p className="muted">Available balance</p></div>
                 <div className="card cpstat"><div className="bigstat"><CountUp value={totalPurchased} money /></div><p className="muted">Total purchased shares</p></div>
@@ -343,21 +343,32 @@ export default function ClientPanel() {
               <div className="spread" style={{ marginBottom: 16 }}>
                 <div><h2 style={{ marginBottom: 4 }}>Purchased shares</h2>
                 <p className="muted" style={{ margin: 0 }}>Total purchased {fmtUsd(totalPurchased)}. Active {active.length}. Matured {matured.length}. Settled {settled.length}.</p></div>
-                <div className="row">
+                <div className="row cpfilterrow">
                   {[["all", "All"], ["active", "Active"], ["matured", "Matured"], ["settled", "Settled"]].map(([key, label]) => (
                     <button key={key} className={purchaseFilter === key ? "chip active" : "chip"} onClick={() => setPurchaseFilter(key)}>{label}</button>
                   ))}
                 </div>
               </div>
-              {shownPurchases.length ? shownPurchases.map((i) => {
+              {shownPurchases.length ? shownPurchases.map((i, idx) => {
                 const total = new Date(i.maturityAt).getTime() - new Date(i.startAt).getTime();
                 const done = Math.max(0, Math.min(100, ((nowTs - new Date(i.startAt).getTime()) / Math.max(1, total)) * 100));
                 const per = Math.floor(i.expectedReturnCents / i.termMonths);
                 const proj = projectOf(i.projectId);
                 const left = Math.max(0, Math.ceil((new Date(i.maturityAt).getTime() - nowTs) / 864e5));
                 return (
-                  <div className="card cppurchase" key={i.id} style={{ marginBottom: 16 }}>
-                    {proj?.image ? <img className="cppurchaseimg" src={proj.image} alt={proj.name} /> : null}
+                  <div className="card cppurchase" key={i.id} style={{ marginBottom: 16, animationDelay: `${Math.min(idx, 8) * 90}ms` }}>
+                    {proj?.image ? (
+                      <div className="cppurchaseimgwrap">
+                        <img className="cppurchaseimg" src={proj.image} alt={proj.name} />
+                        <span className="cppurchaseshine" aria-hidden />
+                        <span className="cpdaysbadge">{i.status === "settled" ? "Settled" : `${left} days left`}</span>
+                      </div>
+                    ) : null}
+                    <div className="cppurchaseamounts">
+                      <span><small>Amount purchased</small><b>{fmtUsd(i.amountCents)}</b></span>
+                      <span><small>Target payout</small><b className="cptarget">{fmtUsd(i.amountCents + i.expectedReturnCents)}</b></span>
+                      <span><small>Maturity</small><b>{fmtDate(i.maturityAt)}</b></span>
+                    </div>
                     <div className="spread">
                       <div><h3>{projectName(i.projectId)}</h3>
                         <p className="muted small">{proj?.company || ""} {proj?.sector || ""} {proj?.country || ""}</p>
@@ -614,7 +625,7 @@ export default function ClientPanel() {
           {tab === "Security" && <SecurityPanel user={user} onSave={load} setMsg={setMsg} />}
           <nav className="bottomnav" aria-label="Client panel">
             {["Overview", "Invest", "Portfolio", "Wallet", "Referrals"].map((t) => (
-              <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
+              <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}><span className="cpnavlabel">{t}</span><span className="cpnavdot" aria-hidden /></button>
             ))}
           </nav>
         </div>
