@@ -16,7 +16,7 @@ export default function LoginPage() {
     try {
       const data = await api("login", { email, password, totp });
       setMsg("Welcome back. Opening your panel now.");
-      window.location.href = data.role === "admin" || data.role === "subadmin" ? "/admin" : "/app";
+      window.location.href = typeof data.redirectTo === "string" && data.redirectTo ? data.redirectTo : "/app";
     } catch (e) { setMsg(e instanceof Error ? e.message : "Sign in failed."); setBusy(false); }
   }
   return (

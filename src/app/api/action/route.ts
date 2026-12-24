@@ -4,6 +4,7 @@ import { loadState, updateState } from "@/lib/store";
 import { checkOrigin, clientIp, currentUser, rateLimited, SESSION_COOKIE } from "@/lib/server";
 import { decryptSecret, encryptSecret, hashOtp, hashPassword, hashToken, newOtpCode, newToken, newTotpSecret, strongPassword, verifyPassword, verifyTotp } from "@/lib/security";
 import { emailConfig, otpEmail, sendEmail, EMAIL_PAUSED_MESSAGE } from "@/lib/email";
+import { ADMIN_PATH } from "@/lib/adminPath";
 import { createOxapayInvoice, createOxapayWhiteLabel, fetchOxapayStatus } from "@/lib/oxapay";
 import {
   addMonths, applyPaidPayment, audit, createWithdrawal, credit, findReferrer, fmtUsd,
@@ -247,7 +248,7 @@ export async function POST(req: Request) {
         return { id: u.id, role: u.role };
       });
       await startSession(created.id);
-      return NextResponse.json({ ok: true, role: created.role });
+      return NextResponse.json({ ok: true, role: created.role, redirectTo: ADMIN_PATH });
     }
     if (action === "login") {
       if (rateLimited(`login:${ip}`, 30, 3600e3)) return err("Too many attempts. Please wait and try again.", 429);
@@ -283,7 +284,7 @@ export async function POST(req: Request) {
       loginFailures.delete(lockKey);
       await recordLogin(true);
       await startSession(found.id);
-      return NextResponse.json({ ok: true, role: found.role });
+      return NextResponse.json({ ok: true, role: found.role, redirectTo: found.role === "client" ? "/app" : ADMIN_PATH });
     }
     if (action === "logout") {
       const token = (await cookies()).get(SESSION_COOKIE)?.value || "";
