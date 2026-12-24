@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
-import { api, AreaChart, BarChart, CheckoutPanel, fmtDate, fmtUsd, InvestBox, NetworkSelect, ProjectCard, type CheckoutData, type PublicProject } from "@/components/ui";
+import { api, AreaChart, BarChart, CheckoutPanel, CountUp, fmtDate, fmtUsd, InvestBox, NetworkSelect, ProjectCard, Spark, type CheckoutData, type PublicProject } from "@/components/ui";
 
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -23,6 +23,7 @@ export default function ClientPanel() {
   const [withdrawCooldown, setWithdrawCooldown] = useState(0);
   const [listPrice, setListPrice] = useState<Record<string, string>>({});
   const [search, setSearch] = useState("");
+  const [purchaseFilter, setPurchaseFilter] = useState("all");
   const [nowTs, setNowTs] = useState(0);
   const load = useCallback(async () => {
     const res = await fetch("/api/state?scope=client");
@@ -59,6 +60,18 @@ export default function ClientPanel() {
   const expected = active.reduce((s, i) => s + i.amountCents + i.expectedReturnCents, 0);
   const projectName = (id: string) => pub?.projects.find((p: Any) => p.id === id)?.name || "Project";
   const projectSector = (id: string) => pub?.projects.find((p: Any) => p.id === id)?.sector || "Other";
+  const projectOf = (id: string) => pub?.projects.find((p: Any) => p.id === id);
+  const purchased = investments.filter((i) => i.status !== "cancelled");
+  const totalPurchased = purchased.reduce((sum, i) => sum + i.amountCents, 0);
+  const matured = active.filter((i) => i.maturityAt <= new Date(nowTs || Date.now()).toISOString());
+  const settled = investments.filter((i) => i.status === "settled");
+  const initials = (user?.name || "Member").split(" ").map((w: string) => w[0]).slice(0, 2).join("").toUpperCase();
+  const ledgerPoints = [...(data?.ledger || [])].reverse().slice(-14).map((l: Any) => l.balanceAfterCents / 100);
+  const shownPurchases = purchased.filter((i) =>
+    purchaseFilter === "all" ? true :
+    purchaseFilter === "active" ? i.status === "active" && i.maturityAt > new Date(nowTs || Date.now()).toISOString() :
+    purchaseFilter === "matured" ? i.status === "active" && i.maturityAt <= new Date(nowTs || Date.now()).toISOString() :
+    i.status === "settled");
   const allocation = useMemo(() => {
     const map = new Map<string, number>();
     active.forEach((i) => map.set(projectSector(i.projectId), (map.get(projectSector(i.projectId)) || 0) + i.amountCents));
@@ -83,7 +96,7 @@ export default function ClientPanel() {
       <div className="skeleton" style={{ height: 54, maxWidth: 420, marginBottom: 20 }} />
       <div className="grid grid4">{[0,1,2,3].map((i) => <div className="skeleton" key={i} style={{ height: 120 }} />)}</div>
       <div className="skeleton" style={{ height: 260, marginTop: 20 }} />
-      <p className="muted" style={{ marginTop: 16 }}>Opening your premium client panel.</p>
+      <p className="muted" style={{ marginTop: 16 }}>Opening your premium client panel.</p><div className="grid grid3" style={{ marginTop: 20 }}>{[0,1,2].map((i) => <div className="skeleton" key={i} style={{ height: 180 }} />)}</div>
     </div></section>
   );
   const unread = (data.notifications || []).filter((n: Any) => !n.read).length;
@@ -107,16 +120,32 @@ export default function ClientPanel() {
   }
   return (
     <>
-      <section className="panelhead">
-        <div className="wrap spread">
-          <div>
-            <div className="eyebrow">Client Panel</div>
-            <h1 style={{ fontSize: "clamp(28px,4vw,42px)", marginBottom: 6 }}>Welcome, {user.name}</h1>
-            <p className="muted">{user.clubTier} {user.email} Identity {user.kycStatus}</p>
-          </div>
-          <div className="row">
-            <button className="btn gold" onClick={() => setTab("Wallet")}>Deposit</button>
-            <button className="btn ghost" onClick={() => run(async () => { await api("logout"); window.location.href = "/"; }, "Signed out.")}>Sign out</button>
+      <section className="panelhead cphead">
+        <div className="wrap">
+          <div className="cpprofile">
+            <div className="cpavatar" aria-hidden>{initials}</div>
+            <div className="cpwho">
+              <div className="eyebrow">Client Panel</div>
+              <h1>{user.name}</h1>
+              <p className="muted">{user.email}</p>
+              <div className="row cpbadges">
+                <span className="badge goldb">{user.clubTier}</span>
+                <span className="badge">Account active</span>
+                <span className="badge navyb">Member since {fmtDate(user.createdAt)}</span>
+                <span className="badge navyb">Identity {user.kycStatus}</span>
+                <span className="badge navyb">{data.rankingPosition ? `Ranking position ${data.rankingPosition}` : "Ranking starts with your first purchase"}</span>
+                <span className={user.totpEnabled ? "badge" : "badge goldb"}>{user.totpEnabled ? "Authenticator on" : "Authenticator off"}</span>
+              </div>
+            </div>
+            <div className="cpheadside">
+              <span className="small muted">Your referral code</span>
+              <b className="cpcode">{user.referralCode}</b>
+              <div className="row">
+                <button className="btn small" onClick={() => { navigator.clipboard?.writeText(`${window.location.origin}/register?ref=${user.referralCode}`); setMsg("Referral link copied."); }}>Copy referral link</button>
+                <button className="btn small gold" onClick={() => setTab("Wallet")}>Deposit</button>
+                <button className="btn small ghost" onClick={() => run(async () => { await api("logout"); window.location.href = "/"; }, "Signed out.")}>Sign out</button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -148,6 +177,27 @@ export default function ClientPanel() {
                   <button className="btn light" onClick={() => setTab("Referrals")}>Refer and earn</button>
                 </div>
               </div>
+              <div className="cpbalance">
+                <div>
+                  <span className="small muted">Available balance</span>
+                  <div className="cpbalnum"><CountUp value={user.balanceCents} money /></div>
+                  <p className="muted" style={{ margin: 0 }}>Portfolio value {fmtUsd(user.balanceCents + invested)}. Purchased shares {fmtUsd(totalPurchased)} in total.</p>
+                  <div className="row" style={{ marginTop: 16 }}>
+                    <button className="btn gold" onClick={() => setTab("Wallet")}>Deposit</button>
+                    <button className="btn" onClick={() => setTab("Portfolio")}>View purchased shares</button>
+                    <button className="btn light" onClick={() => setTab("Wallet")}>Withdraw</button>
+                  </div>
+                </div>
+                <div className="cpbalchart">
+                  <span className="small muted">Balance movement from your real ledger</span>
+                  {ledgerPoints.length > 1 ? <Spark points={ledgerPoints} width={260} height={74} /> : <p className="muted">Your balance chart will grow with every deposit, purchase and commission.</p>}
+                  <div className="cpminis">
+                    <span><b>{active.length}</b> active purchases</span>
+                    <span><b>{fmtUsd(expected)}</b> target value</span>
+                    <span><b>{teamCount}</b> team members</span>
+                  </div>
+                </div>
+              </div>
               <div className="card" style={{ marginBottom: 20 }}>
                 <div className="field" style={{ marginBottom: 0 }}>
                   <label>Search projects and stocks</label>
@@ -162,13 +212,13 @@ export default function ClientPanel() {
                 {search.trim() && !searchResults.length ? <p className="muted">Nothing matched your search. Try a sector such as Real Estate or a ticker such as AAPL.</p> : null}
               </div>
               <div className="grid grid4">
-                <div className="card"><div className="bigstat">{fmtUsd(user.balanceCents + invested)}</div><p className="muted">Portfolio value</p></div>
-                <div className="card"><div className="bigstat">{fmtUsd(user.balanceCents)}</div><p className="muted">Available balance</p></div>
-                <div className="card"><div className="bigstat">{fmtUsd(invested)}</div><p className="muted">Total invested now</p></div>
-                <div className="card"><div className="bigstat">{fmtUsd(expected)}</div><p className="muted">Target value at maturity</p></div>
-                <div className="card"><div className="bigstat">{fmtUsd(data.totalCommissionCents || 0)}</div><p className="muted">Commission earned</p></div>
-                <div className="card"><div className="bigstat">{teamCount}</div><p className="muted">Referral team members</p></div>
-                <div className="card"><div className="bigstat">{data.rankingPosition ? `#${data.rankingPosition}` : "New"}</div><p className="muted">Top Investors ranking</p></div>
+                <div className="card cpstat"><div className="bigstat"><CountUp value={user.balanceCents + invested} money /></div><p className="muted">Portfolio value</p></div>
+                <div className="card cpstat"><div className="bigstat"><CountUp value={user.balanceCents} money /></div><p className="muted">Available balance</p></div>
+                <div className="card cpstat"><div className="bigstat"><CountUp value={totalPurchased} money /></div><p className="muted">Total purchased shares</p></div>
+                <div className="card cpstat"><div className="bigstat"><CountUp value={expected} money /></div><p className="muted">Target value at maturity</p></div>
+                <div className="card cpstat"><div className="bigstat"><CountUp value={data.totalCommissionCents || 0} money /></div><p className="muted">Commission earned</p></div>
+                <div className="card cpstat"><div className="bigstat"><CountUp value={teamCount} /></div><p className="muted">Referral team members</p></div>
+                <div className="card cpstat"><div className="bigstat">{active.length}</div><p className="muted">Active purchased shares</p></div>
                 <div className="card"><div className="bigstat">{daysLeft === null ? "Ready" : `${daysLeft} days`}</div>
                   <p className="muted">{nearest ? `Until ${projectName(nearest.projectId)} matures` : "Nearest maturity countdown"}</p></div>
               </div>
@@ -210,12 +260,13 @@ export default function ClientPanel() {
                 <div className="card">
                   <div className="spread"><h3 style={{ margin: 0 }}>Recent activity</h3>
                     <a className="btn small light" href="/api/statement">Download statement CSV</a></div>
-                  {(data.ledger || []).length ? data.ledger.slice(0, 6).map((l: Any) => (
-                    <div className="spread" key={l.id} style={{ padding: "9px 0", borderBottom: "1px solid var(--line)" }}>
-                      <span className="small">{l.note}<br /><span className="muted">{fmtDate(l.createdAt)}</span></span>
+                  {(data.ledger || []).length ? <div className="cptimeline">{data.ledger.slice(0, 6).map((l: Any) => (
+                    <div className="cptlitem" key={l.id}>
+                      <span className={l.amountCents >= 0 ? "cpdot up" : "cpdot down"} aria-hidden />
+                      <span className="small"><b>{l.type.replace(/_/g, " ")}</b><br />{l.note}<br /><span className="muted">{fmtDate(l.createdAt)}</span></span>
                       <b className={l.amountCents >= 0 ? "up" : "down"}>{l.amountCents >= 0 ? "Credit " : "Debit "}{fmtUsd(l.amountCents)}</b>
                     </div>
-                  )) : <p className="muted">Your deposits, investments and commissions will appear here. Start with a deposit or choose a project to invest.</p>}
+                  ))}</div> : <p className="muted">Your deposits, investments and commissions will appear here. Start with a deposit or choose a project to invest.</p>}
                   <h3 style={{ marginTop: 22 }}>Notifications</h3>
                   {(data.notifications || []).length ? data.notifications.slice(0, 4).map((n: Any) => (
                     <p className="small muted" key={n.id}><b>{n.title}.</b> {n.body}</p>
@@ -289,15 +340,36 @@ export default function ClientPanel() {
                   )) : <p className="muted">Maturity dates will appear here after you invest.</p>}
                 </div>
               </div>
-              {investments.length ? investments.map((i) => {
+              <div className="spread" style={{ marginBottom: 16 }}>
+                <div><h2 style={{ marginBottom: 4 }}>Purchased shares</h2>
+                <p className="muted" style={{ margin: 0 }}>Total purchased {fmtUsd(totalPurchased)}. Active {active.length}. Matured {matured.length}. Settled {settled.length}.</p></div>
+                <div className="row">
+                  {[["all", "All"], ["active", "Active"], ["matured", "Matured"], ["settled", "Settled"]].map(([key, label]) => (
+                    <button key={key} className={purchaseFilter === key ? "chip active" : "chip"} onClick={() => setPurchaseFilter(key)}>{label}</button>
+                  ))}
+                </div>
+              </div>
+              {shownPurchases.length ? shownPurchases.map((i) => {
                 const total = new Date(i.maturityAt).getTime() - new Date(i.startAt).getTime();
                 const done = Math.max(0, Math.min(100, ((nowTs - new Date(i.startAt).getTime()) / Math.max(1, total)) * 100));
                 const per = Math.floor(i.expectedReturnCents / i.termMonths);
+                const proj = projectOf(i.projectId);
+                const left = Math.max(0, Math.ceil((new Date(i.maturityAt).getTime() - nowTs) / 864e5));
                 return (
-                  <div className="card" key={i.id} style={{ marginBottom: 16 }}>
+                  <div className="card cppurchase" key={i.id} style={{ marginBottom: 16 }}>
+                    {proj?.image ? <img className="cppurchaseimg" src={proj.image} alt={proj.name} /> : null}
                     <div className="spread">
                       <div><h3>{projectName(i.projectId)}</h3>
-                        <p className="muted small">{fmtUsd(i.amountCents)} for {i.termMonths} {i.termMonths === 1 ? "month" : "months"} Target return {i.targetReturnPct}% Started {fmtDate(i.startAt)} Maturity {fmtDate(i.maturityAt)}</p></div>
+                        <p className="muted small">{proj?.company || ""} {proj?.sector || ""} {proj?.country || ""}</p>
+                        <div className="cpfacts">
+                          <span>Amount purchased <b>{fmtUsd(i.amountCents)}</b></span>
+                          <span>Term <b>{i.termMonths} {i.termMonths === 1 ? "month" : "months"}</b></span>
+                          <span>Started <b>{fmtDate(i.startAt)}</b></span>
+                          <span>Maturity <b>{fmtDate(i.maturityAt)}</b></span>
+                          <span>Days left <b>{i.status === "settled" ? "Settled" : left}</b></span>
+                          <span>Target return <b>{i.targetReturnPct}%</b></span>
+                          <span>Target payout <b>{fmtUsd(i.amountCents + i.expectedReturnCents)}</b></span>
+                        </div></div>
                       <span className={i.status === "active" ? "badge" : "badge navyb"}>
                         {i.status === "active" && i.maturityAt <= new Date().toISOString() ? "Awaiting settlement" : i.status}
                       </span>
@@ -319,7 +391,7 @@ export default function ClientPanel() {
                     </details>
                   </div>
                 );
-              }) : <div className="card"><h3>Your portfolio is ready</h3><p className="muted">Make your first investment and it will appear here with term progress and monthly breakdown.</p><button className="btn" onClick={() => setTab("Invest")}>Choose a project</button></div>}
+              }) : <div className="card"><h3>No purchased shares in this view</h3><p className="muted">Browse open projects and your purchase will appear here with amount, term, maturity countdown and target payout.</p><button className="btn" onClick={() => setTab("Invest")}>Browse projects</button></div>}
             </>
           )}
 
@@ -620,7 +692,26 @@ function Profile({ user, data, onSave, setMsg }: Any) {
     } catch (e) { setMsg(e instanceof Error ? e.message : "Profile could not be saved."); }
   }
   return (
-    <div className="card" style={{ maxWidth: 760 }}>
+    <div className="card" style={{ maxWidth: 860 }}>
+      <div className="cpprofile" style={{ marginBottom: 22 }}>
+        <div className="cpavatar" aria-hidden>{(user.name || "Member").split(" ").map((w: string) => w[0]).slice(0, 2).join("").toUpperCase()}</div>
+        <div className="cpwho">
+          <h3 style={{ marginBottom: 4 }}>{user.name}</h3>
+          <p className="muted" style={{ margin: 0 }}>{user.email}</p>
+          <div className="row cpbadges">
+            <span className="badge goldb">{user.clubTier}</span>
+            <span className="badge">Account active</span>
+            <span className="badge navyb">Member since {fmtDate(user.createdAt)}</span>
+            <span className="badge navyb">Balance {fmtUsd(user.balanceCents)}</span>
+            <span className={user.totpEnabled ? "badge" : "badge goldb"}>{user.totpEnabled ? "Authenticator on" : "Authenticator off"}</span>
+          </div>
+        </div>
+        <div className="cpheadside">
+          <span className="small muted">Referral code</span>
+          <b className="cpcode">{user.referralCode}</b>
+          <button className="btn small" onClick={() => { navigator.clipboard?.writeText(`${window.location.origin}/register?ref=${user.referralCode}`); setMsg("Referral link copied."); }}>Copy referral link</button>
+        </div>
+      </div>
       <h3>Profile and identity verification</h3>
       <p className="muted">Verification status: <b>{user.kycStatus}</b>. Club tier: <b>{user.clubTier}</b>.</p>
       <div className="formgrid">
