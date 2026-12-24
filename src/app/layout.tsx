@@ -53,7 +53,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </nav>
             <div className="headbtns">
               <Link href="/login" className="btn ghost small">Sign In</Link>
-              <Link href="/register" className="btn gold small">Open Account</Link>
+              <Link href="/register" className="btn small">Open Account</Link>
             </div>
           </div>
         </header>

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowRight, BarChart3, BellRing, Landmark, RefreshCcw, ShieldCheck, Trophy, Users, Wallet } from "lucide-react";
 import { loadState } from "@/lib/store";
 import { publicView } from "@/lib/server";
-import { AreaChart, Change, CountUp, ProjectCard, Reveal, Spark, Tilt } from "@/components/ui";
+import { Change, CountUp, ProjectCard, Reveal, Spark } from "@/components/ui";
 import { fmtUsd } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -13,67 +13,55 @@ export default async function HomePage() {
   const featured = pub.projects.filter((p) => p.featured && p.status === "open").slice(0, 3);
   const shown = featured.length ? featured : pub.projects.filter((p) => p.status === "open").slice(0, 3);
   const gainers = [...pub.stocks].sort((a, b) => b.changePct - a.changePct).slice(0, 4);
-  const indexPoints = pub.stocks.length
-    ? pub.stocks[0].points.map((_, i) => pub.stocks.reduce((sum, st) => sum + (st.points[Math.min(i, st.points.length - 1)] || 0), 0))
-    : [];
   const sectors = new Set(pub.projects.map((p) => p.sector)).size;
   return (
     <>
       <section className="hero">
-        <img className="heroimg" src={s.heroImage} alt="Stock exchange trading floor" />
-        <div className="heroshade" />
-        <div className="herogrid" aria-hidden />
-        <div className="orb orb1" aria-hidden />
-        <div className="orb orb2" aria-hidden />
-        <div className="orb orb3" aria-hidden />
         <div className="wrap heroin">
           <div className="reveal">
             <div className="eyebrow">Global Investment Platform</div>
             <h1>{s.heroTitle}</h1>
             <p className="lead">{s.heroSub}</p>
             <div className="herobtns">
-              <Link href="/projects" className="btn gold">Explore Share Projects <ArrowRight size={17} /></Link>
+              <Link href="/projects" className="btn">Explore Share Projects <ArrowRight size={17} /></Link>
               <Link href="/register" className="btn ghost">Open Client Account</Link>
             </div>
             <div className="herochips">
-              <span><Users size={15} /> <CountUp value={pub.stats.registeredClients} /> registered investors</span>
-              <span><BarChart3 size={15} /> <CountUp value={pub.stats.activeProjects} /> open projects</span>
+              <span><ShieldCheck size={15} /> Secure client panel</span>
               <span><Wallet size={15} /> USDT QR checkout</span>
+              <span><BarChart3 size={15} /> Terms 1 to 6 months</span>
             </div>
-            <p className="small" style={{ color: "#bfd2e8", marginTop: 18 }}>
-              Terms from 1 month to 6 months. Investment starts from $1,000. Secure USDT payment through OxaPay on BEP20 or TRC20. Full tracking inside your client panel.
+            <div className="truststats">
+              <div><b><CountUp value={pub.stats.registeredClients} /></b><span>Registered investors</span></div>
+              <div><b><CountUp value={pub.stats.activeProjects} /></b><span>Open projects</span></div>
+              <div><b><CountUp value={pub.stats.totalInvestedCents} money /></b><span>Total invested</span></div>
+            </div>
+            <p className="small muted" style={{ marginTop: 16 }}>
+              Investment starts from $1,000. Secure USDT payment through OxaPay on BEP20 or TRC20. Target returns are objectives for each term and are not guaranteed.
             </p>
           </div>
-          <div className="herostage reveal">
-            <Tilt max={6}>
-              <div className="glass heroglass">
-                <div className="spread">
-                  <h3>Market Watchlist</h3>
-                  <span className="badge goldb">Reference prices</span>
-                </div>
-                <AreaChart points={indexPoints} height={170} label="Combined watchlist movement based on admin maintained reference prices." />
-                <div className="statgrid">
-                  <div className="statbox"><b><CountUp value={pub.stats.registeredClients} /></b><span>Registered investors</span></div>
-                  <div className="statbox"><b><CountUp value={pub.stats.activeProjects} /></b><span>Open share projects</span></div>
-                  <div className="statbox"><b><CountUp value={pub.stats.totalInvestedCents} money /></b><span>Total invested on platform</span></div>
-                  <div className="statbox"><b><CountUp value={pub.stats.settledInvestments} /></b><span>Settled investments</span></div>
-                </div>
+          <div className="herocollage reveal" aria-hidden>
+            <div className="collagemain">
+              <img src={shown[0]?.image || s.heroImage} alt="" />
+            </div>
+            {shown[1] ? (
+              <div className="collagecard collagea">
+                <img src={shown[1].image} alt="" />
+                <b>{shown[1].name}</b>
+                <span>{shown[1].sector} {shown[1].country}</span>
               </div>
-            </Tilt>
-            <div className="floatcard floatcard1" aria-hidden>
+            ) : null}
+            {shown[2] ? (
+              <div className="collagecard collageb">
+                <img src={shown[2].image} alt="" />
+                <b>{shown[2].name}</b>
+                <span>{shown[2].sector} {shown[2].country}</span>
+              </div>
+            ) : null}
+            <div className="floatcard herofloat">
               <span className="floatlabel">Investor count</span>
               <b><CountUp value={pub.stats.registeredClients} /></b>
-              <span className="floatsub">Live from platform records</span>
-            </div>
-            <div className="floatcard floatcard2" aria-hidden>
-              <span className="floatlabel">Terms</span>
-              <b>1 to 6 months</b>
-              <span className="floatsub">From $1,000 per project</span>
-            </div>
-            <div className="floatcard floatcard3" aria-hidden>
-              <span className="floatlabel">Payment</span>
-              <b>USDT BEP20 TRC20</b>
-              <span className="floatsub">QR checkout inside the site</span>
+              <span className="floatsub">{pub.stats.registeredClients > 0 ? "Live from platform records" : "Be among the first investors"}</span>
             </div>
           </div>
         </div>
@@ -116,7 +104,7 @@ export default async function HomePage() {
 
       <section className="section dark">
         <div className="wrap">
-          <div className="kicker" style={{ color: "var(--gold2)" }}>Stock Market</div>
+          <div className="kicker">Stock Market</div>
           <h2>Follow leading companies from one terminal</h2>
           <p className="muted" style={{ maxWidth: 700 }}>
             Track major listed companies, save your own watchlist inside the client panel and compare movement across the market before you allocate capital.
@@ -125,14 +113,14 @@ export default async function HomePage() {
             {gainers.map((st) => (
               <div className="glass marketcard" key={st.id}>
                 <div className="spread"><b>{st.ticker}</b><Change pct={st.changePct} /></div>
-                <p className="small" style={{ color: "#bfd2e8", margin: "6px 0" }}>{st.company}</p>
-                <div className="bigstat" style={{ color: "#fff", fontSize: 25 }}>{fmtUsd(st.priceCents)}</div>
+                <p className="small muted" style={{ margin: "6px 0" }}>{st.company}</p>
+                <div className="bigstat" style={{ fontSize: 25 }}>{fmtUsd(st.priceCents)}</div>
                 <Spark points={st.points} width={180} height={42} />
-                <p className="small" style={{ color: "#bfd2e8" }}>{st.exchange} {st.sector}</p>
+                <p className="small muted">{st.exchange} {st.sector}</p>
               </div>
             ))}
           </div>
-          <p style={{ marginTop: 24 }}><Link href="/market" className="btn gold">Open Market Terminal <ArrowRight size={16} /></Link></p>
+          <p style={{ marginTop: 24 }}><Link href="/market" className="btn">Open Market Terminal <ArrowRight size={16} /></Link></p>
         </div>
       </section>
 
@@ -147,8 +135,9 @@ export default async function HomePage() {
               const Icon = icons[idx % icons.length];
               return (
                 <Reveal key={step.title} delay={idx * 100}><div className="card hover stepcard">
-                  <Icon size={30} color="var(--emerald2)" />
-                  <h3 style={{ marginTop: 14 }}>{step.title}</h3>
+                  <span className="stepnum">{idx + 1}</span>
+                  <Icon size={26} color="var(--emerald2)" style={{ marginLeft: 10, verticalAlign: "middle" }} />
+                  <h3 style={{ marginTop: 8 }}>{step.title}</h3>
                   <p className="muted">{step.text}</p>
                 </div></Reveal>
               );
@@ -313,13 +302,15 @@ export default async function HomePage() {
         </div>
       </section>
 
-      <section className="section dark">
-        <div className="wrap spread">
-          <div>
-            <h2>Ready to build your portfolio</h2>
-            <p className="muted">Open your client account today and choose your first share project and term.</p>
+      <section className="section" style={{ paddingTop: 0 }}>
+        <div className="wrap">
+          <div className="ctaband spread">
+            <div>
+              <h2>Ready to build your portfolio</h2>
+              <p className="muted">Open your client account today and choose your first share project and term.</p>
+            </div>
+            <Link href="/register" className="btn">Open Client Account <ArrowRight size={17} /></Link>
           </div>
-          <Link href="/register" className="btn gold">Open Client Account <ArrowRight size={17} /></Link>
         </div>
       </section>
     </>

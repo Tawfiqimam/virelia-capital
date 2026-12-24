@@ -153,13 +153,13 @@ export function ProjectCard({ p, compare, onCompare }: {
   p: PublicProject; compare?: boolean; onCompare?: (p: PublicProject) => void;
 }) {
   const pct = p.allocationCents > 0 ? Math.min(100, (p.raisedCents / p.allocationCents) * 100) : 0;
-  const accent = p.sector.toLowerCase().includes("health") ? "#0a9d6e"
-    : p.sector.toLowerCase().includes("hospitality") || p.sector.toLowerCase().includes("restaurant") ? "#c9a24b"
-    : p.sector.toLowerCase().includes("energy") ? "#1d9e75"
-    : p.sector.toLowerCase().includes("technology") ? "#3b82c4" : "#0d3a5c";
+  const terms = [1, 2, 3, 4, 5, 6].filter((t) => !p.enabledTerms?.length || p.enabledTerms.includes(t));
+  const returns = terms.map((t) => p.returnsByTerm[String(t)] ?? 0);
+  const lowReturn = returns.length ? Math.min(...returns) : 0;
+  const highReturn = returns.length ? Math.max(...returns) : 0;
   return (
-    <Tilt className="tiltwrap">
-    <article className="card projectcard" style={{ "--accent": accent } as CSSProperties}>
+    <Tilt className="tiltwrap" max={4}>
+    <article className="card projectcard">
       {p.image ? (
         <div className="projectimgwrap">
           <img className="projectimg" src={p.image} alt={p.name} loading="lazy" />
@@ -167,28 +167,33 @@ export function ProjectCard({ p, compare, onCompare }: {
           <span className="imgbadge">{p.ticker}</span>
         </div>
       ) : null}
-      <div className="row">
-        <span className="badge">{p.sector}</span>
-        <span className="badge navyb">{p.country}</span>
-        <span className={p.riskLevel === "High" ? "badge redb" : p.riskLevel === "Low" ? "badge" : "badge goldb"}>{p.riskLevel} risk</span>
-        {p.status !== "open" ? <span className="badge redb">{p.status}</span> : null}
-      </div>
-      <h3 style={{ marginTop: 14 }}>{p.name}</h3>
-      <p className="muted small" style={{ marginTop: 0 }}>{p.company} {p.ticker}</p>
-      <p className="muted">{p.description.slice(0, 150)}{p.description.length > 150 ? "..." : ""}</p>
-      <div className="terms">
-        {[1, 2, 3, 4, 5, 6].filter((t) => !p.enabledTerms?.length || p.enabledTerms.includes(t)).map((t) => (
-          <div className="term" key={t}><b>{p.returnsByTerm[String(t)] ?? 0}%</b>{t} {t === 1 ? "month" : "months"} target</div>
-        ))}
-      </div>
-      <div className="spread small"><span>Raised {fmtUsd(p.raisedCents)}</span><span>{p.backers} backers</span></div>
-      <div className="progress"><i style={{ width: `${pct}%`, "--w": `${pct}%` } as CSSProperties} /></div>
-      <div className="spread small muted"><span>{pct.toFixed(1)}% of allocation</span><span>From {fmtUsd(p.minCents)}</span></div>
-      <div className="row" style={{ marginTop: 16 }}>
-        <Link className="btn small" href={`/projects/${p.id}`}>View project <ArrowRight size={16} /></Link>
-        {onCompare ? (
-          <button className="btn small light" onClick={() => onCompare(p)}>{compare ? "Remove compare" : "Compare"}</button>
-        ) : null}
+      <div className="projectbody">
+        <div className="row">
+          <span className="badge">{p.sector}</span>
+          <span className="badge navyb">{p.country}</span>
+          <span className={p.riskLevel === "High" ? "badge redb" : p.riskLevel === "Low" ? "badge" : "badge goldb"}>{p.riskLevel} risk</span>
+          {p.status !== "open" ? <span className="badge redb">{p.status}</span> : null}
+        </div>
+        <h3 style={{ marginTop: 14, fontSize: 21 }}>{p.name}</h3>
+        <p className="muted small" style={{ marginTop: 0 }}>{p.company}</p>
+        <p className="muted">{p.description.slice(0, 130)}{p.description.length > 130 ? "..." : ""}</p>
+        <div style={{ marginTop: "auto" }}>
+          <div className="raisednum">{fmtUsd(p.raisedCents)}</div>
+          <div className="small muted">raised of {fmtUsd(p.allocationCents)} allocation</div>
+          <div className="progress"><i style={{ width: `${pct}%`, "--w": `${pct}%` } as CSSProperties} /></div>
+          <div className="spread small muted"><span><b style={{ color: "var(--emerald2)" }}>{pct.toFixed(1)}% funded</b></span><span>{p.backers} backers</span></div>
+          <div className="campaignmeta">
+            <div><b>{fmtUsd(p.minCents)}</b><span>Minimum</span></div>
+            <div><b>{terms.length ? `${terms[0]} to ${terms[terms.length - 1]} mo` : "Open"}</b><span>Term</span></div>
+            <div><b>{lowReturn}% to {highReturn}%</b><span>Target return</span></div>
+          </div>
+          <div className="row" style={{ marginTop: 18 }}>
+            <Link className="btn small" href={`/projects/${p.id}`}>View project <ArrowRight size={16} /></Link>
+            {onCompare ? (
+              <button className="btn small light" onClick={() => onCompare(p)}>{compare ? "Remove compare" : "Compare"}</button>
+            ) : null}
+          </div>
+        </div>
       </div>
     </article>
     </Tilt>

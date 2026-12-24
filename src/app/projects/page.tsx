@@ -55,6 +55,12 @@ export default function ProjectsPage() {
               </select></div>
             </div>
           </div>
+          <div className="chiprow" style={{ margin: "0 0 24px" }}>
+            <button className={sector === "" ? "chip active" : "chip"} onClick={() => setSector("")}>All projects</button>
+            {sectors.map((x) => (
+              <button key={x} className={sector === x ? "chip active" : "chip"} onClick={() => setSector(sector === x ? "" : x)}>{x}</button>
+            ))}
+          </div>
           {!loaded ? <p className="muted">Loading projects.</p> : filtered.length ? (
             <div className="grid grid3">
               {filtered.map((p, i) => <Reveal key={p.id} delay={(i % 3) * 100}><ProjectCard p={p} compare={compare.some((x) => x.id === p.id)} onCompare={toggleCompare} /></Reveal>)}
