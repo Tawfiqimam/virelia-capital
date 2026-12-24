@@ -2,6 +2,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { decryptSecret, hashToken } from "./security";
 import { configuredSiteUrl } from "./site";
+import { emailConfig } from "./email";
 import { loadState, storageKind } from "./store";
 import {
   clubTierFor, initialsOf, investorRanking, projectBackers, projectRaisedCents,
@@ -71,6 +72,7 @@ export function publicView(state: State) {
       socialLinks: s.socialLinks, sectors: s.sectors,
       registrationEnabled: s.registrationEnabled, legalPages: s.legalPages, rankingEnabled: s.rankingEnabled,
       clubTiers: s.clubTiers, gatewayConfigured: Boolean(s.oxapayKeyEnc),
+      emailConfigured: emailConfig(state).configured,
       sandbox: s.oxapaySandbox,
     },
     projects: state.projects.filter((p) => p.status !== "draft" && p.status !== "archived").sort((a, b) => a.sortOrder - b.sortOrder).map((p) => ({
@@ -160,8 +162,13 @@ function countLevel(state: State, userId: string, level: number): number {
 
 export function adminView(state: State) {
   const keyEnc = state.settings.oxapayKeyEnc;
+  const resendEnc = state.settings.resendKeyEnc;
+  const owner = state.users.find((u) => u.role === "admin");
   return {
-    settings: { ...state.settings, oxapayKeyEnc: undefined, oxapayKeySet: Boolean(keyEnc), oxapayKeyMasked: keyEnc ? "Key saved ending " + safeLast4(keyEnc) : "" },
+    settings: { ...state.settings, oxapayKeyEnc: undefined, oxapayKeySet: Boolean(keyEnc), oxapayKeyMasked: keyEnc ? "Key saved ending " + safeLast4(keyEnc) : "",
+      resendKeyEnc: undefined, resendKeySet: Boolean(resendEnc), resendKeyMasked: resendEnc ? "Key saved ending " + safeLast4(resendEnc) : "",
+      emailConfigured: emailConfig(state).configured },
+    ownerReferral: owner ? { name: owner.name, email: owner.email, referralCode: owner.referralCode } : null,
     users: state.users.map((u) => {
       const { passHash: _ph, totpSecretEnc: _ts, ...rest } = u; void _ph; void _ts;
       return { ...rest, clubTier: clubTierFor(state, u.id),
@@ -213,7 +220,7 @@ export function adminView(state: State) {
       perLevelCents: [1, 2, 3].map((level) => state.commissions
         .filter((c) => c.level === level && c.status === "credited")
         .reduce((sum, c) => sum + c.amountCents, 0)),
-      topReferrers: state.users.filter((u) => u.role === "client").map((u) => ({
+      topReferrers: state.users.filter((u) => u.role === "client" || u.role === "admin").map((u) => ({
         id: u.id, name: u.name, email: u.email, referralCode: u.referralCode,
         directReferrals: state.users.filter((x) => x.referredBy === u.id).length,
         teamSize: countLevel(state, u.id, 1) + countLevel(state, u.id, 2) + countLevel(state, u.id, 3),

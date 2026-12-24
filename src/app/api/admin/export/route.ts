@@ -11,7 +11,7 @@ export async function GET(req: Request) {
   if (!user || (user.role !== "admin" && user.role !== "subadmin")) return new Response("Admin access only.", { status: 403 });
   const type = new URL(req.url).searchParams.get("type") || "users";
   if (type === "backup") {
-    const { oxapayKeyEnc: _key, ...safeSettings } = state.settings;
+    const { oxapayKeyEnc: _key, resendKeyEnc: _emailKey, ...safeSettings } = state.settings; void _emailKey;
     void _key;
     return new Response(JSON.stringify({
       exportedAt: new Date().toISOString(), settings: safeSettings,

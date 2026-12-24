@@ -88,3 +88,17 @@ export function verifyTotp(secret: string, code: string): boolean {
 export function strongPassword(password: string): boolean {
   return password.length >= 10 && /[A-Za-z]/.test(password) && /\d/.test(password);
 }
+
+/** Six digit email verification code from a cryptographic random source. */
+export function newOtpCode(): string {
+  return String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+}
+/**
+ * Keyed hash for an email code. The plain code is never stored. Purpose and
+ * account identity are bound into the hash so a code cannot move between uses.
+ */
+export function hashOtp(code: string, purpose: string, identity: string): string {
+  return crypto.createHmac("sha256", appKey())
+    .update(`${purpose}:${identity.toLowerCase()}:${String(code).trim()}`)
+    .digest("hex");
+}

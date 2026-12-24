@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import QRCode from "qrcode";
 import { api, AreaChart, BarChart, fmtDate, fmtUsd } from "@/components/ui";
 
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -78,6 +79,9 @@ export default function AdminPanel() {
           {!data.settings.oxapayKeySet ? (
             <div className="notice info">Add your OxaPay merchant API key in the Settings tab to complete payment integration. Clients can then deposit and invest through OxaPay invoices.</div>
           ) : null}
+          {!data.settings.emailConfigured ? (
+            <div className="notice info">Email verification is not configured yet. Add the Resend API key and sender email address in the Settings tab. Account opening stays paused until email is configured.</div>
+          ) : null}
           <div className="adminlayout">
           <aside className="adminside">
             <input placeholder="Search admin sections" value={navSearch} onChange={(e) => setNavSearch(e.target.value)} />
@@ -90,6 +94,7 @@ export default function AdminPanel() {
 
           {tab === "Overview" && (
             <>
+              <OwnerReferralCard data={data} setMsg={setMsg} />
               <div className="grid grid4">
                 <div className="card"><div className="bigstat">{fmtUsd(stats.totalInvestedCents)}</div><p className="muted">Total invested</p></div>
                 <div className="card"><div className="bigstat">{stats.registeredClients}</div><p className="muted">Registered clients</p></div>
@@ -750,7 +755,7 @@ function SettingsAdmin({ data, run }: Any) {
     referralMin: dollars(s.referralMinInvestmentCents), minInvestment: dollars(s.minInvestmentCents),
     checkoutMode: s.checkoutMode || "qr", enableBep20: s.enableBep20 !== false,
     enableTrc20: s.enableTrc20 !== false, paymentLifetime: s.paymentLifetimeMinutes || 60,
-    oxapayKey: "",
+    oxapayKey: "", emailFrom: s.emailFrom || "", resendKey: "",
     clubTiers: (s.clubTiers || []).map((t: Any) => ({ name: t.name, min: dollars(t.minInvestedCents) })),
     aboutText: s.aboutText || "", footerText: s.footerText || "",
     howSteps: s.howSteps || [], socialLinks: s.socialLinks || {},
@@ -823,6 +828,40 @@ function SettingsAdmin({ data, run }: Any) {
         ))}
       </div>
       <div>
+        <OwnerReferralCard data={data} plain />
+        <div className="card" style={{ marginBottom: 20 }}>
+          <h3>Email verification</h3>
+          <p className="muted">
+            Account opening codes and withdrawal codes are sent by email through Resend.
+            Paste your Resend API key and sender email address here. The key is encrypted on the server and never shown in full again.
+            {s.resendKeySet ? ` Current key ${s.resendKeyMasked}.` : " No key is saved yet."}
+          </p>
+          <p>
+            <span className={s.emailConfigured ? "badge" : "badge redb"}>
+              {s.emailConfigured ? "Email verification configured" : "Email verification not configured"}
+            </span>
+          </p>
+          {!s.emailConfigured ? (
+            <p className="small muted">Account opening stays paused until the key and sender address are saved. Use a sender address on a domain verified in your Resend account.</p>
+          ) : null}
+          <div className="field"><label>Sender email address</label>
+            <input type="email" value={form.emailFrom} onChange={(e) => set("emailFrom", e.target.value)}
+              placeholder="support@yourcompany.com" autoComplete="off" /></div>
+          <div className="field"><label>Resend API key</label>
+            <input type="password" value={form.resendKey} onChange={(e) => set("resendKey", e.target.value)} autoComplete="off"
+              placeholder={s.resendKeySet ? "Leave empty to keep the saved key" : "Paste Resend API key"} /></div>
+          <div className="row">
+            <button className="btn small light" onClick={() => run(() => api("testEmail"), "Test email sent to your admin email address. Check your inbox.")}>
+              Send test email
+            </button>
+            {s.resendKeySet ? (
+              <button className="btn small danger" onClick={() => run(() => api("saveSettings", { ...settingsPayload(form, false), clearResendKey: true }), "Email key removed. Account opening is paused until email is configured again.")}>
+                Remove saved email key
+              </button>
+            ) : null}
+          </div>
+          <p className="small muted">Save all settings first, then send the test email to confirm delivery.</p>
+        </div>
         <div className="card" style={{ marginBottom: 20 }}>
           <h3>OxaPay payment gateway</h3>
           <p className="muted">
@@ -953,7 +992,7 @@ function SettingsAdmin({ data, run }: Any) {
       <div className="row">
         <button className="btn gold" onClick={() => run(async () => {
           await api("saveSettings", settingsPayload(form, false));
-          set("oxapayKey", "");
+          set("oxapayKey", ""); set("resendKey", "");
         }, "Settings saved. The website now uses the updated brand, rules and payment configuration.")}>Save all settings</button>
       </div>
     </div>
@@ -974,6 +1013,7 @@ function settingsPayload(form: Any, clearOxapayKey: boolean) {
     checkoutMode: form.checkoutMode, enableBep20: form.enableBep20,
     enableTrc20: form.enableTrc20, paymentLifetimeMinutes: Number(form.paymentLifetime),
     oxapayKey: form.oxapayKey,
+    emailFrom: form.emailFrom, resendKey: form.resendKey,
     clearOxapayKey,
     clubTiers: form.clubTiers.map((t: Any) => ({ name: t.name, minInvestedCents: toCents(t.min) })),
     aboutText: form.aboutText, footerText: form.footerText,
@@ -1034,7 +1074,13 @@ function SupportAdmin({ data, run }: Any) {
 
 function TotpAdmin({ data, run }: Any) {
   const [secret, setSecret] = useState("");
+  const [otpauth, setOtpauth] = useState("");
+  const [qr, setQr] = useState("");
   const [code, setCode] = useState("");
+  useEffect(() => {
+    if (!otpauth) { setQr(""); return; }
+    QRCode.toDataURL(otpauth, { width: 220, margin: 2 }).then(setQr).catch(() => setQr(""));
+  }, [otpauth]);
   const me = data.users.find((u: Any) => u.id === data.me?.id);
   return (
     <div>
@@ -1044,23 +1090,59 @@ function TotpAdmin({ data, run }: Any) {
           try {
             const result = await api("setupTotp");
             setSecret(result.secret || "");
+            setOtpauth(result.otpauth || "");
           } catch (e) { run(async () => { throw e; }, ""); }
         }}>Start authenticator setup</button>
       ) : null}
       {secret ? (
-        <div className="notice info" style={{ marginTop: 14 }}>
-          Add this secret key to your authenticator app, then enter the 6 digit code below to confirm.
-          <div style={{ fontWeight: 800, wordBreak: "break-all", marginTop: 8 }}>{secret}</div>
+        <div style={{ marginTop: 14 }}>
+          <p className="muted">Scan this QR code with your authenticator app, or add the secret key manually. Then enter the 6 digit code below to confirm.</p>
+          {qr ? <img src={qr} alt="Authenticator setup QR code" width={220} height={220} style={{ borderRadius: 14, border: "1px solid var(--line)" }} /> : null}
+          <div className="notice info" style={{ marginTop: 14 }}>
+            Secret key for manual setup
+            <div style={{ fontWeight: 800, wordBreak: "break-all", marginTop: 8 }}>{secret}</div>
+          </div>
         </div>
       ) : null}
       <div className="field" style={{ marginTop: 14 }}><label>Authenticator code</label>
         <input inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} placeholder="6 digit code" /></div>
       <div className="row">
         {!me?.totpEnabled ? (
-          <button className="btn" onClick={() => run(async () => { await api("confirmTotp", { code }); setSecret(""); setCode(""); }, "Authenticator protection enabled for this admin account.")}>Confirm and enable</button>
+          <button className="btn" onClick={() => run(async () => { await api("confirmTotp", { code }); setSecret(""); setOtpauth(""); setCode(""); }, "Authenticator protection enabled for this admin account.")}>Confirm and enable</button>
         ) : (
           <button className="btn danger" onClick={() => run(async () => { await api("disableTotp", { code }); setCode(""); }, "Authenticator protection disabled for this admin account.")}>Disable with code</button>
         )}
+      </div>
+    </div>
+  );
+}
+
+function OwnerReferralCard({ data, setMsg, plain }: Any) {
+  const [copied, setCopied] = useState("");
+  const owner = data.ownerReferral;
+  if (!owner?.referralCode) return null;
+  const link = `${typeof window !== "undefined" ? window.location.origin : ""}/register?ref=${owner.referralCode}`;
+  function copy(text: string, label: string) {
+    navigator.clipboard?.writeText(text);
+    setCopied(label);
+    if (setMsg) setMsg(label);
+  }
+  return (
+    <div className="card" style={{ marginBottom: 20 }}>
+      <h3>Your first referral code</h3>
+      <p className="muted">
+        This is the owner referral code and the first code on the platform. Share the link with your first clients.
+        They join under you as the root of the chain, and commission levels build from there.
+      </p>
+      <div className="row" style={{ marginBottom: 14 }}>
+        <span className="badge goldb" style={{ fontSize: 16, padding: "8px 14px" }}>Code {owner.referralCode}</span>
+        <button className="btn small" onClick={() => copy(owner.referralCode, "Owner referral code copied.")}>Copy code</button>
+      </div>
+      <div className="field"><label>Owner referral link</label>
+        <input readOnly value={link} /></div>
+      <div className="row">
+        <button className="btn small gold" onClick={() => copy(link, "Owner referral link copied.")}>Copy referral link</button>
+        {copied && plain ? <span className="small muted">{copied}</span> : null}
       </div>
     </div>
   );

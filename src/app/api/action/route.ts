@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { loadState, updateState } from "@/lib/store";
 import { checkOrigin, clientIp, currentUser, rateLimited, SESSION_COOKIE } from "@/lib/server";
-import { decryptSecret, encryptSecret, hashPassword, hashToken, newToken, newTotpSecret, strongPassword, verifyPassword, verifyTotp } from "@/lib/security";
+import { decryptSecret, encryptSecret, hashOtp, hashPassword, hashToken, newOtpCode, newToken, newTotpSecret, strongPassword, verifyPassword, verifyTotp } from "@/lib/security";
+import { emailConfig, otpEmail, sendEmail, EMAIL_PAUSED_MESSAGE } from "@/lib/email";
 import { createOxapayInvoice, createOxapayWhiteLabel, fetchOxapayStatus } from "@/lib/oxapay";
 import {
-  addMonths, applyPaidPayment, audit, credit, fmtUsd, notify, reverseCommissions,
+  addMonths, applyPaidPayment, audit, createWithdrawal, credit, findReferrer, fmtUsd,
+  issueEmailCode, notify, reverseCommissions, verifyEmailCode,
   projectRaisedCents, runAutoInvest, startInvestment, uid, nowIso,
   TERMS, type Payment, type Project, type State, type Stock, type TermMonths, type User,
 } from "@/lib/core";
@@ -40,9 +42,9 @@ async function startSession(userId: string) {
     path: "/", maxAge: 30 * 86400,
   });
 }
-function makeUser(name: string, email: string, password: string, role: User["role"], referredBy = "", permissions: string[] = []): User {
+function makeUser(name: string, email: string, password: string, role: User["role"], referredBy = "", permissions: string[] = [], passHash = ""): User {
   return {
-    id: uid("usr"), name, email, passHash: hashPassword(password), role,
+    id: uid("usr"), name, email, passHash: passHash || hashPassword(password), role,
     balanceCents: 0, blocked: false, kycStatus: "none", permissions, rankingOptOut: false, rankingDisplay: "name", rankingHidden: false, totpSecretEnc: "", totpEnabled: false,
     country: "", phone: "", walletAddress: "", idNumber: "",
     referralCode: uid("ref").replace("ref_", "").toUpperCase().slice(0, 8),
@@ -50,6 +52,11 @@ function makeUser(name: string, email: string, password: string, role: User["rol
     autoInvest: { enabled: false, amountCents: 0, termMonths: 1, sector: "", maxRisk: "Medium", consentedAt: "" },
     createdAt: nowIso(),
   };
+}
+function ensureUniqueReferralCode(state: State, user: User) {
+  while (state.users.some((u) => u.id !== user.id && u.referralCode === user.referralCode)) {
+    user.referralCode = uid("ref").replace("ref_", "").toUpperCase().slice(0, 8);
+  }
 }
 function needUser(state: State, id: string): User {
   const u = state.users.find((x) => x.id === id);
@@ -75,7 +82,7 @@ const ACTION_PERMISSION: Record<string, string> = {
 function checkAdminPermission(user: User, action: string) {
   if (user.role === "admin") return;
   if (user.role !== "subadmin") throw new Error("Admin access only.");
-  if (action === "saveSettings" || action === "createSubAdmin" || action === "deleteSubAdmin") {
+  if (action === "saveSettings" || action === "createSubAdmin" || action === "deleteSubAdmin" || action === "testEmail") {
     throw new Error("Only the owner admin can manage payment keys, settings and admin roles.");
   }
   const needed = ACTION_PERMISSION[action];
@@ -107,29 +114,99 @@ export async function POST(req: Request) {
     const { user } = await currentUser(state);
 
     // ---------- Auth ----------
-    if (action === "register" || action === "adminSetup") {
+    if (action === "registerStart" || action === "registerResend") {
+      if (rateLimited(`auth:${ip}`, 20, 3600e3)) return err("Too many attempts. Please wait and try again.", 429);
+      if (!state.settings.registrationEnabled) {
+        return err("New account registration is currently switched off. Please contact support.", 403);
+      }
+      if (!emailConfig(state).configured) return err(EMAIL_PAUSED_MESSAGE, 503);
+      const email = str(body.email, 120).toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err("Please enter a valid email address.");
+      if (rateLimited(`otp:${email}`, 6, 3600e3)) return err("Too many codes requested for this email. Please wait and try again.", 429);
+      if (state.users.some((u) => u.email === email)) return err("An account with this email already exists.");
+      let pending: { name: string; passHash: string; referredBy: string } | null = null;
+      if (action === "registerStart") {
+        const name = str(body.name, 80), password = str(body.password, 200);
+        if (name.length < 2) return err("Please enter your full name.");
+        if (!strongPassword(password)) return err("Password must be at least 10 characters and include letters and numbers.");
+        const refInput = str(body.referralCode, 300);
+        const referrer = refInput ? findReferrer(state, refInput) : undefined;
+        if (refInput && !referrer) return err("The referral code was not found. Please check the code or leave it empty.");
+        pending = { name, passHash: hashPassword(password), referredBy: referrer?.id || "" };
+      } else {
+        const existing = state.emailCodes.find((c) => c.purpose === "register" && c.email === email && !c.usedAt);
+        if (!existing || !existing.pendingPassHash) {
+          return err("No account opening is waiting for this email. Please start again.");
+        }
+      }
+      const code = newOtpCode();
+      try {
+        await updateState((s) => {
+          if (s.users.some((u) => u.email === email)) throw new Error("An account with this email already exists.");
+          issueEmailCode(s, {
+            purpose: "register", email, codeHash: hashOtp(code, "register", email),
+            pendingName: pending?.name, pendingPassHash: pending?.passHash,
+            pendingReferredBy: pending?.referredBy,
+          });
+        });
+      } catch (e) { return err(e instanceof Error ? e.message : "The code could not be sent.", 429); }
+      try {
+        const mail = otpEmail(state.settings.siteName, code, "register");
+        await sendEmail(state, { to: email, subject: mail.subject, text: mail.text });
+      } catch (e) {
+        await updateState((s) => {
+          s.emailCodes = s.emailCodes.filter((c) => !(c.purpose === "register" && c.email === email && !c.usedAt));
+        }).catch(() => undefined);
+        return err(e instanceof Error ? e.message : "The email could not be sent.", 502);
+      }
+      return NextResponse.json({ ok: true, email, expiresInMinutes: 10, resendAfterSeconds: 60 });
+    }
+    if (action === "registerVerify") {
+      if (rateLimited(`auth:${ip}`, 30, 3600e3)) return err("Too many attempts. Please wait and try again.", 429);
+      const email = str(body.email, 120).toLowerCase();
+      const code = str(body.code, 10).replace(/\s/g, "");
+      if (!/^\d{6}$/.test(code)) return err("Please enter the 6 digit code from your email.");
+      const result = await updateState((s): { id?: string; error?: string } => {
+        if (!s.settings.registrationEnabled) return { error: "New account registration is currently switched off. Please contact support." };
+        const check = verifyEmailCode(s, { purpose: "register", email, codeHash: hashOtp(code, "register", email) });
+        if (!check.ok) return { error: check.error };
+        const record = check.record;
+        if (!record.pendingName || !record.pendingPassHash) return { error: "No account opening is waiting for this email. Please start again." };
+        if (s.users.some((u) => u.email === email)) return { error: "An account with this email already exists." };
+        const referrer = record.pendingReferredBy
+          ? s.users.find((u) => u.id === record.pendingReferredBy && !u.blocked) : undefined;
+        const u = makeUser(record.pendingName, email, "", "client", referrer?.id || "", [], record.pendingPassHash);
+        ensureUniqueReferralCode(s, u);
+        s.users.unshift(u);
+        s.emailCodes = s.emailCodes.filter((c) => c.id !== record.id);
+        audit(s, email, "client_register", "Client account opened after email verification.");
+        notify(s, u.id, "Welcome", `Your ${s.settings.siteName} client account is ready. Enable authenticator protection in the Security tab to secure your account and unlock withdrawals.`);
+        return { id: u.id };
+      });
+      if (result.error || !result.id) return err(result.error || "Account could not be created.", 401);
+      await startSession(result.id);
+      return NextResponse.json({ ok: true, role: "client" });
+    }
+    if (action === "register") {
+      return err(emailConfig(state).configured
+        ? "Please verify the code sent to your email to complete account opening."
+        : EMAIL_PAUSED_MESSAGE, 400);
+    }
+    if (action === "adminSetup") {
       if (rateLimited(`auth:${ip}`, 20, 3600e3)) return err("Too many attempts. Please wait and try again.", 429);
       const name = str(body.name, 80), email = str(body.email, 120).toLowerCase(), password = str(body.password, 200);
       if (name.length < 2) return err("Please enter your full name.");
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err("Please enter a valid email address.");
       if (!strongPassword(password)) return err("Password must be at least 10 characters and include letters and numbers.");
       const created = await updateState((s) => {
-        if (action === "register" && !s.settings.registrationEnabled) {
-          throw new Error("New account registration is currently switched off. Please contact support.");
-        }
-        if (action === "adminSetup" && s.users.some((u) => u.role === "admin")) {
+        if (s.users.some((u) => u.role === "admin")) {
           throw new Error("Owner setup is already complete. Please log in to the admin panel.");
         }
         if (s.users.some((u) => u.email === email)) throw new Error("An account with this email already exists.");
-        let refInput = str(body.referralCode, 300);
-        const refMatch = refInput.match(/ref=([A-Za-z0-9]+)/);
-        if (refMatch) refInput = refMatch[1];
-        const refCode = refInput.toUpperCase();
-        const referrer = refCode ? s.users.find((u) => u.referralCode === refCode && u.role === "client") : undefined;
-        const u = makeUser(name, email, password, action === "adminSetup" ? "admin" : "client", referrer?.id || "", action === "adminSetup" ? ["all"] : []);
+        const u = makeUser(name, email, password, "admin", "", ["all"]);
+        ensureUniqueReferralCode(s, u);
         s.users.unshift(u);
-        if (action === "adminSetup") audit(s, email, "owner_setup", "Owner admin account created. Setup is now locked.");
-        else notify(s, u.id, "Welcome", `Your ${s.settings.siteName} client account is ready. Choose a project and a term to begin.`);
+        audit(s, email, "owner_setup", "Owner admin account created. Setup is now locked.");
         return { id: u.id, role: u.role };
       });
       await startSession(created.id);
@@ -163,7 +240,7 @@ export async function POST(req: Request) {
         try { secret = decryptSecret(found.totpSecretEnc); } catch { secret = ""; }
         if (!verifyTotp(secret, str(body.totp, 10))) {
           await recordLogin(false);
-          return err("Enter the 6 digit authenticator code for this admin account.", 401);
+          return err("Enter the 6 digit authenticator code for this account.", 401);
         }
       }
       loginFailures.delete(lockKey);
@@ -197,8 +274,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
     if (action === "setupTotp" || action === "confirmTotp" || action === "disableTotp") {
-      if (user.role !== "admin" && user.role !== "subadmin") return err("Authenticator protection is available for admin accounts.", 403);
       if (action === "setupTotp") {
+        if (user.totpEnabled) return err("Authenticator protection is already enabled. Disable it with a valid code before setting up again.", 400);
         const secret = newTotpSecret();
         await updateState((s) => {
           const me = s.users.find((u) => u.id === meId);
@@ -215,8 +292,15 @@ export async function POST(req: Request) {
       await updateState((s) => {
         const me = s.users.find((u) => u.id === meId);
         if (!me) throw new Error("Account not found.");
-        if (action === "confirmTotp") { me.totpEnabled = true; audit(s, me.email, "totp_enable", "Authenticator two factor protection enabled."); }
-        else { me.totpEnabled = false; me.totpSecretEnc = ""; audit(s, me.email, "totp_disable", "Authenticator two factor protection disabled."); }
+        if (action === "confirmTotp") {
+          me.totpEnabled = true;
+          audit(s, me.email, "totp_enable", "Authenticator protection enabled.");
+          notify(s, me.id, "Authenticator protection enabled", "Your account now needs an authenticator code at sign in and withdrawal.");
+        } else {
+          me.totpEnabled = false; me.totpSecretEnc = "";
+          audit(s, me.email, "totp_disable", "Authenticator protection disabled with a valid code.");
+          notify(s, me.id, "Authenticator protection disabled", "Authenticator protection was removed from your account. Withdrawals stay locked until you enable it again.");
+        }
       });
       return NextResponse.json({ ok: true });
     }
@@ -308,8 +392,83 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, status: result, oxapayStatus: status });
     }
 
+    // ---------- Withdrawal double verification ----------
+    if (action === "withdrawCodeRequest") {
+      if (rateLimited(`wdcode:${meId}`, 6, 3600e3)) return err("Too many codes requested. Please wait and try again.", 429);
+      if (!user.totpEnabled) {
+        return err("Enable authenticator protection in the Security tab before requesting a withdrawal.", 403);
+      }
+      if (!emailConfig(state).configured) {
+        return err("Withdrawal email verification is not configured yet. Please contact support.", 503);
+      }
+      const code = newOtpCode();
+      try {
+        await updateState((s) => {
+          const me = needUser(s, meId);
+          issueEmailCode(s, { purpose: "withdraw", email: me.email, userId: me.id,
+            codeHash: hashOtp(code, "withdraw", me.id) });
+        });
+      } catch (e) { return err(e instanceof Error ? e.message : "The code could not be sent.", 429); }
+      try {
+        const mail = otpEmail(state.settings.siteName, code, "withdraw");
+        await sendEmail(state, { to: user.email, subject: mail.subject, text: mail.text });
+      } catch (e) {
+        await updateState((s) => {
+          s.emailCodes = s.emailCodes.filter((c) => !(c.purpose === "withdraw" && c.userId === meId && !c.usedAt));
+        }).catch(() => undefined);
+        return err(e instanceof Error ? e.message : "The email could not be sent.", 502);
+      }
+      return NextResponse.json({ ok: true, expiresInMinutes: 10, resendAfterSeconds: 60 });
+    }
+    if (action === "withdrawRequest") {
+      if (rateLimited(`withdraw:${meId}`, 20, 3600e3)) return err("Too many attempts. Please wait and try again.", 429);
+      const amountCents = cents(body.amountCents);
+      const walletAddress = str(body.walletAddress, 200) || user.walletAddress;
+      const network = str(body.network, 40).toUpperCase().includes("TRC20") ? "USDT TRC20" : "USDT BEP20";
+      let secret = "";
+      try { secret = decryptSecret(user.totpSecretEnc); } catch { secret = ""; }
+      const authenticatorOk = Boolean(user.totpEnabled) && verifyTotp(secret, str(body.totpCode, 10));
+      const emailCode = str(body.emailCode, 10).replace(/\s/g, "");
+      const result = await updateState((s): { withdrawalId?: string; error?: string } => {
+        const me = needUser(s, meId);
+        // Validate the request first so a correct code is not spent on a bad amount.
+        if (amountCents < s.settings.minWithdrawCents) return { error: `Minimum withdrawal is ${fmtUsd(s.settings.minWithdrawCents)}.` };
+        if (!walletAddress) return { error: "Please add your wallet address first." };
+        if (s.settings.requireKycWithdraw && me.kycStatus !== "approved") {
+          return { error: "Identity verification must be approved before withdrawal." };
+        }
+        const feeCents = Math.round((amountCents * s.settings.withdrawFeePct) / 100);
+        if (me.balanceCents < amountCents + feeCents) return { error: "Your balance does not cover the amount plus fee." };
+        if (!me.totpEnabled) {
+          audit(s, me.email, "withdrawal_verification_failed", "Withdrawal refused because authenticator protection is not enabled. No withdrawal was created.");
+          return { error: "Enable authenticator protection in the Security tab before requesting a withdrawal." };
+        }
+        if (!authenticatorOk) {
+          audit(s, me.email, "withdrawal_verification_failed", "Withdrawal refused because the authenticator code was incorrect. No withdrawal was created.");
+          return { error: "The authenticator code is incorrect. No withdrawal was created." };
+        }
+        if (!/^\d{6}$/.test(emailCode)) {
+          audit(s, me.email, "withdrawal_verification_failed", "Withdrawal refused because the email code was missing. No withdrawal was created.");
+          return { error: "Please enter the 6 digit code sent to your email. No withdrawal was created." };
+        }
+        const check = verifyEmailCode(s, { purpose: "withdraw", email: me.email, userId: me.id,
+          codeHash: hashOtp(emailCode, "withdraw", me.id) });
+        if (!check.ok) {
+          audit(s, me.email, "withdrawal_verification_failed", "Withdrawal refused because the email code was incorrect or expired. No withdrawal was created.");
+          return { error: `${check.error} No withdrawal was created.` };
+        }
+        s.emailCodes = s.emailCodes.filter((c) => c.id !== check.record.id);
+        const w = createWithdrawal(s, me, { amountCents, network, walletAddress,
+          authenticatorOk: true, emailCodeOk: true });
+        audit(s, me.email, "withdrawal_verified", `Withdrawal ${w.id} passed authenticator and email verification and is waiting for admin approval.`);
+        return { withdrawalId: w.id };
+      });
+      if (result.error) return err(result.error, 401);
+      return NextResponse.json({ ok: true, withdrawalId: result.withdrawalId });
+    }
+
     // ---------- Client actions ----------
-    const clientActions = ["investBalance", "withdrawRequest", "updateProfile", "askQuestion", "toggleWatch",
+    const clientActions = ["investBalance", "updateProfile", "askQuestion", "toggleWatch",
       "autoInvestSave", "exchangeList", "exchangeBuy", "exchangeCancel", "markNotificationsRead", "supportCreate", "supportReplyClient"];
     if (clientActions.includes(action)) {
       const result = await updateState((s) => {
@@ -325,23 +484,6 @@ export async function POST(req: Request) {
             credit(s, me, -amountCents, "investment", project.id, `Invested in ${project.name}`);
             const inv = startInvestment(s, me, project, amountCents, term(body.termMonths), "balance");
             return { investmentId: inv.id };
-          }
-          case "withdrawRequest": {
-            const amountCents = cents(body.amountCents);
-            const walletAddress = str(body.walletAddress, 200) || me.walletAddress;
-            if (amountCents < s.settings.minWithdrawCents) throw new Error(`Minimum withdrawal is ${fmtUsd(s.settings.minWithdrawCents)}.`);
-            if (!walletAddress) throw new Error("Please add your wallet address first.");
-            if (s.settings.requireKycWithdraw && me.kycStatus !== "approved") throw new Error("Identity verification must be approved before withdrawal.");
-            const feeCents = Math.round((amountCents * s.settings.withdrawFeePct) / 100);
-            if (me.balanceCents < amountCents + feeCents) throw new Error("Your balance does not cover the amount plus fee.");
-            credit(s, me, -(amountCents + feeCents), "withdrawal_hold", "", "Withdrawal request placed");
-            const wdNetwork = str(body.network, 40).toUpperCase().includes("TRC20") ? "USDT TRC20" : "USDT BEP20";
-            const w = { id: uid("wd"), userId: me.id, amountCents, feeCents, walletAddress,
-              network: wdNetwork, status: "pending" as const, txHash: "", note: "",
-              createdAt: nowIso(), decidedAt: "" };
-            s.withdrawals.unshift(w);
-            notify(s, me.id, "Withdrawal requested", `${fmtUsd(amountCents)} withdrawal is waiting for admin approval.`);
-            return { withdrawalId: w.id };
           }
           case "updateProfile": {
             me.name = str(body.name, 80) || me.name;
@@ -429,6 +571,20 @@ export async function POST(req: Request) {
         }
       });
       return NextResponse.json({ ok: true, ...result });
+    }
+
+    if (action === "testEmail") {
+      if (user.role !== "admin") return err("Only the owner admin can send a test email.", 403);
+      if (!emailConfig(state).configured) {
+        return err("Email is not configured yet. Save the Resend API key and sender email address first.", 503);
+      }
+      await sendEmail(state, {
+        to: user.email,
+        subject: `${state.settings.siteName} email test`,
+        text: `Email verification is configured for ${state.settings.siteName}. Client account opening codes and withdrawal codes will be sent from this sender address.`,
+      });
+      await updateState((s) => { audit(s, user.email, "email_test_sent", "A test email was sent to the owner admin address."); });
+      return NextResponse.json({ ok: true });
     }
 
     // ---------- Admin actions ----------
@@ -699,6 +855,7 @@ export async function POST(req: Request) {
           }
           if (s.users.some((u) => u.email === email)) throw new Error("An account with this email already exists.");
           const sub = makeUser(name, email, password, "subadmin", "", permissions);
+          ensureUniqueReferralCode(s, sub);
           s.users.unshift(sub);
           log("subadmin_create", `${email} ${permissions.join(", ")}`);
           return { id: sub.id };
@@ -815,11 +972,19 @@ export async function POST(req: Request) {
               name: str(t.name, 40), minInvestedCents: Math.max(0, cents(t.minInvestedCents)),
             })).filter((t) => t.name);
           }
+          const emailFrom = str(body.emailFrom, 160);
+          if (emailFrom && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailFrom.replace(/^.*<([^>]+)>.*$/, "$1"))) {
+            throw new Error("Please enter a valid sender email address.");
+          }
+          st.emailFrom = emailFrom;
+          const resendKey = str(body.resendKey, 300);
+          if (resendKey) { st.resendKeyEnc = encryptSecret(resendKey); log("resend_key_set", "Email sending key updated in admin settings."); }
+          if (body.clearResendKey) { st.resendKeyEnc = ""; log("resend_key_clear", "Email sending key removed."); }
           const key = str(body.oxapayKey, 300);
           if (key) { st.oxapayKeyEnc = encryptSecret(key); log("oxapay_key_set", "Merchant API key updated in admin settings."); }
           if (body.clearOxapayKey) { st.oxapayKeyEnc = ""; log("oxapay_key_clear", "Merchant API key removed."); }
           log("settings_save", st.siteName);
-          return { gatewayConfigured: Boolean(st.oxapayKeyEnc) };
+          return { gatewayConfigured: Boolean(st.oxapayKeyEnc), emailConfigured: Boolean(st.resendKeyEnc && st.emailFrom) };
         }
         default:
           throw new Error("Unknown action.");

@@ -2,15 +2,17 @@ import { describe, expect, it } from "vitest";
 import crypto from "node:crypto";
 process.env.APP_SECRET = "unit-test-secret";
 import {
-  addMonths, applyPaidPayment, credit, monthlySchedule, seedState,
-  startInvestment, targetReturnCents, transparencyStats, type Payment, type User,
+  addMonths, applyPaidPayment, createWithdrawal, credit, findReferrer, issueEmailCode,
+  monthlySchedule, normalizeState, seedState, startInvestment, targetReturnCents,
+  transparencyStats, verifyEmailCode, type Payment, type User,
 } from "../src/lib/core";
-import { encryptSecret, decryptSecret, hashPassword, newTotpSecret, strongPassword, totpCode, verifyOxapayHmac, verifyPassword, verifyTotp } from "../src/lib/security";
+import { encryptSecret, decryptSecret, hashOtp, hashPassword, newOtpCode, newTotpSecret, strongPassword, totpCode, verifyOxapayHmac, verifyPassword, verifyTotp } from "../src/lib/security";
 
 function client(state: ReturnType<typeof seedState>): User {
   const u: User = {
     id: "usr_test", name: "Test Client", email: "client@example.com", passHash: "x",
-    role: "client", balanceCents: 0, blocked: false, kycStatus: "none",
+    role: "client", balanceCents: 0, blocked: false, kycStatus: "none", permissions: [],
+    rankingOptOut: false, rankingDisplay: "name", rankingHidden: false, totpSecretEnc: "", totpEnabled: false,
     country: "", phone: "", walletAddress: "", idNumber: "",
     referralCode: "TESTCODE", referredBy: "", firstPaidDone: false, commissionOverride: null, watchlist: [],
     autoInvest: { enabled: false, amountCents: 0, termMonths: 1, sector: "", maxRisk: "Medium", consentedAt: "" },
@@ -59,7 +61,7 @@ describe("oxapay paid handling", () => {
       projectId: state.projects[0].id, termMonths: 1, status: "pending",
       trackId: "track1", paymentUrl: "", sandbox: true, network: "BEP20",
       payCurrency: "USDT", payAmount: "1000", address: "0xabc", expiresAt: "", txHash: "", txDetails: "",
-      createdAt: new Date().toISOString(), paidAt: "", appliedAt: "", rawStatus: "",
+      createdAt: new Date().toISOString(), paidAt: "", appliedAt: "", rawStatus: "", reviewState: "",
     };
     state.payments.push(payment);
     expect(applyPaidPayment(state, payment, "2026-12-23T10:00:00.000Z")).toBe(true);
@@ -177,5 +179,182 @@ describe("stable seed identity", () => {
     expect(b.faqs.map((f) => f.id)).toEqual(a.faqs.map((f) => f.id));
     const first = a.projects[0];
     expect(b.projects.find((p) => p.id === first.id)?.name).toBe(first.name);
+  });
+});
+
+describe("email verification codes", () => {
+  const t0 = Date.parse("2026-12-24T10:00:00.000Z");
+  it("stores only a hash and accepts the correct code once", () => {
+    const state = seedState();
+    const code = newOtpCode();
+    expect(code).toMatch(/^\d{6}$/);
+    const record = issueEmailCode(state, {
+      purpose: "register", email: "new@example.com",
+      codeHash: hashOtp(code, "register", "new@example.com"),
+      pendingName: "New Client", pendingPassHash: "hash", pendingReferredBy: "",
+    }, t0);
+    expect(record.codeHash).not.toContain(code);
+    expect(JSON.stringify(state.emailCodes)).not.toContain(`"${code}"`);
+    const ok = verifyEmailCode(state, {
+      purpose: "register", email: "new@example.com",
+      codeHash: hashOtp(code, "register", "new@example.com"),
+    }, t0 + 60e3);
+    expect(ok.ok).toBe(true);
+    const again = verifyEmailCode(state, {
+      purpose: "register", email: "new@example.com",
+      codeHash: hashOtp(code, "register", "new@example.com"),
+    }, t0 + 70e3);
+    expect(again.ok).toBe(false);
+  });
+  it("rejects wrong codes, counts attempts and locks after the limit", () => {
+    const state = seedState();
+    issueEmailCode(state, {
+      purpose: "register", email: "a@example.com",
+      codeHash: hashOtp("123456", "register", "a@example.com"),
+    }, t0);
+    for (let i = 0; i < 5; i++) {
+      const wrong = verifyEmailCode(state, {
+        purpose: "register", email: "a@example.com",
+        codeHash: hashOtp("999999", "register", "a@example.com"),
+      }, t0 + i * 1000);
+      expect(wrong.ok).toBe(false);
+    }
+    expect(state.emailCodes[0].attempts).toBe(5);
+    const correct = verifyEmailCode(state, {
+      purpose: "register", email: "a@example.com",
+      codeHash: hashOtp("123456", "register", "a@example.com"),
+    }, t0 + 10000);
+    expect(correct.ok).toBe(false);
+  });
+  it("expires codes after ten minutes", () => {
+    const state = seedState();
+    issueEmailCode(state, {
+      purpose: "withdraw", email: "b@example.com", userId: "usr_b",
+      codeHash: hashOtp("123456", "withdraw", "usr_b"),
+    }, t0);
+    const late = verifyEmailCode(state, {
+      purpose: "withdraw", email: "b@example.com", userId: "usr_b",
+      codeHash: hashOtp("123456", "withdraw", "usr_b"),
+    }, t0 + 10 * 60e3 + 1);
+    expect(late.ok).toBe(false);
+  });
+  it("enforces resend cooldown and a new code replaces the old one", () => {
+    const state = seedState();
+    issueEmailCode(state, {
+      purpose: "register", email: "c@example.com",
+      codeHash: hashOtp("111111", "register", "c@example.com"),
+      pendingName: "Client C", pendingPassHash: "hash",
+    }, t0);
+    expect(() => issueEmailCode(state, {
+      purpose: "register", email: "c@example.com",
+      codeHash: hashOtp("222222", "register", "c@example.com"),
+    }, t0 + 30e3)).toThrow(/wait a minute/);
+    const fresh = issueEmailCode(state, {
+      purpose: "register", email: "c@example.com",
+      codeHash: hashOtp("222222", "register", "c@example.com"),
+    }, t0 + 61e3);
+    expect(fresh.pendingName).toBe("Client C");
+    expect(verifyEmailCode(state, {
+      purpose: "register", email: "c@example.com",
+      codeHash: hashOtp("111111", "register", "c@example.com"),
+    }, t0 + 62e3).ok).toBe(false);
+    expect(verifyEmailCode(state, {
+      purpose: "register", email: "c@example.com",
+      codeHash: hashOtp("222222", "register", "c@example.com"),
+    }, t0 + 63e3).ok).toBe(true);
+  });
+  it("binds the hash to purpose and account", () => {
+    expect(hashOtp("123456", "register", "a@example.com"))
+      .not.toBe(hashOtp("123456", "withdraw", "a@example.com"));
+    expect(hashOtp("123456", "register", "a@example.com"))
+      .not.toBe(hashOtp("123456", "register", "b@example.com"));
+  });
+});
+
+describe("owner first referral code", () => {
+  it("accepts the owner code as chain root and pays the owner level one", () => {
+    const state = seedState();
+    const owner = client(state);
+    owner.id = "usr_owner"; owner.role = "admin"; owner.email = "owner@example.com";
+    owner.referralCode = "OWNER123";
+    const member = client(state);
+    member.id = "usr_member"; member.email = "member@example.com"; member.referralCode = "MEMBER12";
+    expect(findReferrer(state, "OWNER123")?.id).toBe("usr_owner");
+    expect(findReferrer(state, "https://virelia-capital.vercel.app/register?ref=OWNER123")?.id).toBe("usr_owner");
+    expect(findReferrer(state, "member12")?.id).toBe("usr_member");
+    expect(findReferrer(state, "NOTREAL1")).toBeUndefined();
+    const investor = client(state);
+    investor.id = "usr_first"; investor.email = "first@example.com";
+    investor.referredBy = findReferrer(state, "OWNER123")?.id || "";
+    startInvestment(state, investor, state.projects[0], 100000, 3, "oxapay");
+    expect(owner.balanceCents).toBe(5000);
+    expect(state.commissions[0].earnerId).toBe("usr_owner");
+    expect(state.commissions[0].level).toBe(1);
+  });
+});
+
+describe("withdrawal double verification", () => {
+  function funded() {
+    const state = seedState();
+    const user = client(state);
+    user.balanceCents = 200000;
+    user.totpEnabled = true;
+    return { state, user };
+  }
+  it("creates nothing when either code check fails", () => {
+    const { state, user } = funded();
+    expect(() => createWithdrawal(state, user, {
+      amountCents: 100000, network: "USDT BEP20", walletAddress: "0xabc",
+      authenticatorOk: false, emailCodeOk: true,
+    })).toThrow(/authenticator code is incorrect/);
+    expect(() => createWithdrawal(state, user, {
+      amountCents: 100000, network: "USDT BEP20", walletAddress: "0xabc",
+      authenticatorOk: true, emailCodeOk: false,
+    })).toThrow(/email code is incorrect/);
+    expect(state.withdrawals).toHaveLength(0);
+    expect(user.balanceCents).toBe(200000);
+    expect(state.ledger).toHaveLength(0);
+  });
+  it("requires authenticator enabled and holds funds only when both pass", () => {
+    const { state, user } = funded();
+    user.totpEnabled = false;
+    expect(() => createWithdrawal(state, user, {
+      amountCents: 100000, network: "USDT TRC20", walletAddress: "Txyz",
+      authenticatorOk: true, emailCodeOk: true,
+    })).toThrow(/Enable authenticator/);
+    user.totpEnabled = true;
+    const w = createWithdrawal(state, user, {
+      amountCents: 100000, network: "USDT TRC20", walletAddress: "Txyz",
+      authenticatorOk: true, emailCodeOk: true,
+    });
+    expect(w.status).toBe("pending");
+    expect(w.network).toBe("USDT TRC20");
+    expect(user.balanceCents).toBe(200000 - 100000 - w.feeCents);
+  });
+});
+
+describe("state migration", () => {
+  it("adds email fields and backfills an owner referral code without data loss", () => {
+    const old = JSON.parse(JSON.stringify(seedState()));
+    delete old.emailCodes;
+    delete old.settings.resendKeyEnc;
+    delete old.settings.emailFrom;
+    old.users = [{
+      id: "usr_owner99", name: "Owner", email: "owner@example.com", passHash: "x",
+      role: "admin", balanceCents: 12345, blocked: false, kycStatus: "none",
+      country: "", phone: "", walletAddress: "", idNumber: "", referralCode: "",
+      referredBy: "", firstPaidDone: false, commissionOverride: null, watchlist: [],
+      autoInvest: { enabled: false, amountCents: 0, termMonths: 1, sector: "", maxRisk: "Medium", consentedAt: "" },
+      createdAt: new Date().toISOString(),
+    }];
+    const migrated = normalizeState(old);
+    expect(migrated.emailCodes).toEqual([]);
+    expect(migrated.settings.resendKeyEnc).toBe("");
+    expect(migrated.settings.emailFrom).toBe("");
+    expect(migrated.users[0].balanceCents).toBe(12345);
+    expect(migrated.users[0].referralCode.length).toBeGreaterThan(4);
+    expect(findReferrer(migrated, migrated.users[0].referralCode)?.id).toBe("usr_owner99");
+    const again = normalizeState(JSON.parse(JSON.stringify(migrated)));
+    expect(again.users[0].referralCode).toBe(migrated.users[0].referralCode);
   });
 });

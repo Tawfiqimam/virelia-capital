@@ -1,11 +1,12 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import QRCode from "qrcode";
 import { api, AreaChart, BarChart, CheckoutPanel, fmtDate, fmtUsd, InvestBox, NetworkSelect, ProjectCard, type CheckoutData, type PublicProject } from "@/components/ui";
 
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const TABS = ["Overview", "Invest", "Portfolio", "Exchange", "Wallet", "Smart Auto Invest", "Referrals", "Support", "Notifications", "Profile"];
+const TABS = ["Overview", "Invest", "Portfolio", "Exchange", "Wallet", "Smart Auto Invest", "Referrals", "Support", "Notifications", "Profile", "Security"];
 
 export default function ClientPanel() {
   const [data, setData] = useState<Any | null>(null);
@@ -16,6 +17,10 @@ export default function ClientPanel() {
   const [checkout, setCheckout] = useState<CheckoutData | null>(null);
   const [withdraw, setWithdraw] = useState("");
   const [network, setNetwork] = useState("USDT BEP20");
+  const [withdrawWallet, setWithdrawWallet] = useState("");
+  const [withdrawTotp, setWithdrawTotp] = useState("");
+  const [withdrawEmailCode, setWithdrawEmailCode] = useState("");
+  const [withdrawCooldown, setWithdrawCooldown] = useState(0);
   const [listPrice, setListPrice] = useState<Record<string, string>>({});
   const [search, setSearch] = useState("");
   const [nowTs, setNowTs] = useState(0);
@@ -27,6 +32,8 @@ export default function ClientPanel() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
+    const wantedTab = new URLSearchParams(window.location.search).get("tab");
+    if (wantedTab && TABS.includes(wantedTab)) setTab(wantedTab);
     const paymentId = new URLSearchParams(window.location.search).get("payment");
     if (paymentId) {
       api("recheckPayment", { paymentId })
@@ -34,6 +41,16 @@ export default function ClientPanel() {
         .catch(() => setMsg("Payment status could not be checked yet. Use recheck in the wallet."));
     }
   }, [load]);
+  const withdrawCooling = withdrawCooldown > 0;
+  useEffect(() => {
+    if (!withdrawCooling) return;
+    const timer = setInterval(() => setWithdrawCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearInterval(timer);
+  }, [withdrawCooling]);
+  useEffect(() => {
+    if (data?.user?.walletAddress && !withdrawWallet) setWithdrawWallet(data.user.walletAddress);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.user?.walletAddress]);
   const pub = data?.public;
   const user = data?.user;
   const investments: Any[] = data?.investments || [];
@@ -155,6 +172,15 @@ export default function ClientPanel() {
                 <div className="card"><div className="bigstat">{daysLeft === null ? "Ready" : `${daysLeft} days`}</div>
                   <p className="muted">{nearest ? `Until ${projectName(nearest.projectId)} matures` : "Nearest maturity countdown"}</p></div>
               </div>
+              {!user.totpEnabled ? (
+                <div className="notice info" style={{ marginTop: 20 }}>
+                  <b>Secure your account.</b> Enable authenticator protection to protect sign in and unlock withdrawals.
+                  Withdrawals need both your authenticator code and a code sent to your email.
+                  <div style={{ marginTop: 10 }}>
+                    <button className="btn small gold" onClick={() => setTab("Security")}>Enable authenticator protection</button>
+                  </div>
+                </div>
+              ) : null}
               <div className="card" style={{ marginTop: 20 }}>
                 <div className="spread">
                   <h3 style={{ margin: 0 }}>{data.clubProgress?.currentTier} progress</h3>
@@ -370,16 +396,54 @@ export default function ClientPanel() {
                 </div>
                 <div className="card">
                   <h3>Request withdrawal</h3>
-                  <p className="muted">Minimum {fmtUsd(pub.settings.minWithdrawCents)}. Fee {pub.settings.withdrawFeePct}%. The admin approves and pays manually, then records the transaction reference.</p>
+                  <p className="muted">Minimum {fmtUsd(pub.settings.minWithdrawCents)}. Fee {pub.settings.withdrawFeePct}%. For your security, every withdrawal needs your authenticator code and a code sent to your email. The admin approves and pays manually, then records the transaction reference.</p>
+                  {!user.totpEnabled ? (
+                    <div className="notice info">
+                      Authenticator protection is not enabled on your account, so withdrawals are locked.
+                      <div style={{ marginTop: 10 }}>
+                        <button className="btn small gold" onClick={() => setTab("Security")}>Enable authenticator protection</button>
+                      </div>
+                    </div>
+                  ) : null}
+                  {pub.settings.emailConfigured === false ? (
+                    <div className="notice info">Withdrawal email verification is not configured yet. Please contact support.</div>
+                  ) : null}
                   <div className="field"><label>Amount in USD</label><input type="number" min="1" value={withdraw} onChange={(e) => setWithdraw(e.target.value)} /></div>
                   <div className="field"><label>Network</label>
                     <select value={network} onChange={(e) => setNetwork(e.target.value)}>
                       <option>USDT BEP20</option><option>USDT TRC20</option>
                     </select></div>
-                  <p className="small muted">Wallet address on profile: {user.walletAddress || "not added yet. Add it in the Profile tab."}</p>
-                  <button className="btn" onClick={() => run(() => api("withdrawRequest", {
-                    amountCents: Math.round(Number(withdraw || 0) * 100), network, walletAddress: user.walletAddress,
-                  }), "Withdrawal request sent for admin approval.")}>Request withdrawal</button>
+                  <div className="field"><label>Wallet address</label>
+                    <input value={withdrawWallet} onChange={(e) => setWithdrawWallet(e.target.value)} placeholder="Your USDT wallet address" />
+                    <span className="small muted">Check the address and network carefully. Withdrawals are paid to this address after admin approval.</span></div>
+                  <div className="formgrid">
+                    <div className="field"><label>Authenticator code</label>
+                      <input inputMode="numeric" autoComplete="one-time-code" value={withdrawTotp}
+                        onChange={(e) => setWithdrawTotp(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6 digit code" /></div>
+                    <div className="field"><label>Email code</label>
+                      <input inputMode="numeric" autoComplete="one-time-code" value={withdrawEmailCode}
+                        onChange={(e) => setWithdrawEmailCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6 digit code" /></div>
+                  </div>
+                  <div className="row">
+                    <button className="btn light" disabled={!user.totpEnabled || withdrawCooldown > 0 || pub.settings.emailConfigured === false}
+                      onClick={async () => {
+                        try {
+                          await api("withdrawCodeRequest");
+                          setWithdrawCooldown(60);
+                          setMsg(`A 6 digit withdrawal code was sent to ${user.email}. The code expires in 10 minutes.`);
+                        } catch (e) { setMsg(e instanceof Error ? e.message : "The code could not be sent."); }
+                      }}>
+                      {withdrawCooldown > 0 ? `Resend email code in ${withdrawCooldown} seconds` : "Email me a withdrawal code"}
+                    </button>
+                    <button className="btn" disabled={!user.totpEnabled}
+                      onClick={() => run(async () => {
+                        await api("withdrawRequest", {
+                          amountCents: Math.round(Number(withdraw || 0) * 100), network,
+                          walletAddress: withdrawWallet, totpCode: withdrawTotp, emailCode: withdrawEmailCode,
+                        });
+                        setWithdrawTotp(""); setWithdrawEmailCode("");
+                      }, "Withdrawal verified and sent for admin approval.")}>Verify and request withdrawal</button>
+                  </div>
                   <h3 style={{ marginTop: 26 }}>Withdrawal history</h3>
                   {(data.withdrawals || []).length ? data.withdrawals.map((w: Any) => (
                     <div key={w.id} style={{ padding: "9px 0", borderBottom: "1px solid var(--line)" }}>
@@ -471,6 +535,7 @@ export default function ClientPanel() {
           )}
 
           {tab === "Profile" && <Profile user={user} data={data} onSave={load} setMsg={setMsg} />}
+          {tab === "Security" && <SecurityPanel user={user} onSave={load} setMsg={setMsg} />}
           <nav className="bottomnav" aria-label="Client panel">
             {["Overview", "Invest", "Portfolio", "Wallet", "Referrals"].map((t) => (
               <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
@@ -645,6 +710,94 @@ function SupportPanel({ data, run }: Any) {
           </div>
         )) : <p className="muted">No support conversations yet.</p>}
       </div>
+    </div>
+  );
+}
+
+function SecurityPanel({ user, onSave, setMsg }: Any) {
+  const [secret, setSecret] = useState("");
+  const [otpauth, setOtpauth] = useState("");
+  const [qr, setQr] = useState("");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!otpauth) { setQr(""); return; }
+    QRCode.toDataURL(otpauth, { width: 240, margin: 2 }).then(setQr).catch(() => setQr(""));
+  }, [otpauth]);
+  async function start() {
+    setBusy(true);
+    try {
+      const result = await api("setupTotp");
+      setSecret(result.secret || "");
+      setOtpauth(result.otpauth || "");
+      setMsg("Scan the QR code with your authenticator app, then enter the 6 digit code to confirm.");
+    } catch (e) { setMsg(e instanceof Error ? e.message : "Authenticator setup could not start."); }
+    setBusy(false);
+  }
+  async function confirm() {
+    setBusy(true);
+    try {
+      await api("confirmTotp", { code });
+      setSecret(""); setOtpauth(""); setCode("");
+      setMsg("Authenticator protection enabled. Sign in and withdrawals now need your authenticator code.");
+      await onSave();
+    } catch (e) { setMsg(e instanceof Error ? e.message : "The code could not be verified."); }
+    setBusy(false);
+  }
+  async function disable() {
+    setBusy(true);
+    try {
+      await api("disableTotp", { code });
+      setCode("");
+      setMsg("Authenticator protection disabled. Withdrawals stay locked until you enable it again.");
+      await onSave();
+    } catch (e) { setMsg(e instanceof Error ? e.message : "The code could not be verified."); }
+    setBusy(false);
+  }
+  return (
+    <div className="card" style={{ maxWidth: 760 }}>
+      <h3>Account security</h3>
+      <p className="muted">
+        Authenticator protection adds a 6 digit code from your authenticator app to sign in.
+        Every withdrawal also needs this code together with a code sent to your email, so a stolen password alone cannot move your balance.
+      </p>
+      <p>
+        <span className={user.totpEnabled ? "badge" : "badge redb"}>
+          {user.totpEnabled ? "Authenticator protection enabled" : "Authenticator protection not enabled"}
+        </span>
+      </p>
+      {!user.totpEnabled && !secret ? (
+        <button className="btn gold" disabled={busy} onClick={start}>
+          {busy ? "Preparing setup" : "Set up authenticator app"}
+        </button>
+      ) : null}
+      {secret ? (
+        <div style={{ marginTop: 18 }}>
+          <p className="muted">Scan this QR code with your authenticator app. If scanning is not possible, add the secret key manually.</p>
+          {qr ? <img src={qr} alt="Authenticator setup QR code" width={240} height={240} style={{ borderRadius: 14, border: "1px solid var(--line)" }} /> : null}
+          <div className="notice info" style={{ marginTop: 14 }}>
+            Secret key for manual setup
+            <div style={{ fontWeight: 800, wordBreak: "break-all", marginTop: 8 }}>{secret}</div>
+          </div>
+          <div className="field" style={{ marginTop: 14 }}><label>Authenticator code</label>
+            <input inputMode="numeric" autoComplete="one-time-code" value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6 digit code" /></div>
+          <button className="btn gold" disabled={busy} onClick={confirm}>
+            {busy ? "Verifying code" : "Confirm and enable protection"}
+          </button>
+        </div>
+      ) : null}
+      {user.totpEnabled ? (
+        <div style={{ marginTop: 18 }}>
+          <p className="muted">To remove authenticator protection, enter a current code from your app. Withdrawals stay locked while protection is off.</p>
+          <div className="field"><label>Authenticator code</label>
+            <input inputMode="numeric" autoComplete="one-time-code" value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6 digit code" /></div>
+          <button className="btn danger" disabled={busy} onClick={disable}>
+            {busy ? "Verifying code" : "Disable with code"}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

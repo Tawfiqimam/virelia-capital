@@ -15,39 +15,109 @@ function RegisterForm() {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [registrationOpen, setRegistrationOpen] = useState(true);
-  useEffect(() => { fetch("/api/state?scope=public").then((r) => r.json()).then((d) => setRegistrationOpen(d.settings?.registrationEnabled !== false)).catch(() => undefined); }, []);
-  async function submit() {
+  const [emailReady, setEmailReady] = useState<boolean | null>(null);
+  const [step, setStep] = useState<1 | 2>(1);
+  const [code, setCode] = useState("");
+  const [cooldown, setCooldown] = useState(0);
+  useEffect(() => {
+    fetch("/api/state?scope=public").then((r) => r.json()).then((d) => {
+      setRegistrationOpen(d.settings?.registrationEnabled !== false);
+      setEmailReady(d.settings?.emailConfigured === true);
+    }).catch(() => undefined);
+  }, []);
+  const cooling = cooldown > 0;
+  useEffect(() => {
+    if (!cooling) return;
+    const timer = setInterval(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearInterval(timer);
+  }, [cooling]);
+  async function sendCode() {
     if (!name || !email) { setMsg("Please enter your full name and email address."); return; }
-    if (password.length < 10 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) { setMsg("Please choose a password with at least 10 characters including letters and numbers."); return; }
+    if (password.length < 10 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+      setMsg("Please choose a password with at least 10 characters including letters and numbers.");
+      return;
+    }
     if (!agree) { setMsg("Please confirm that you have read the terms and risk disclosure."); return; }
     setBusy(true); setMsg("");
     try {
-      await api("register", { name, email, password, referralCode });
-      setMsg("Account created. Opening your premium client panel now.");
-      window.location.href = "/app";
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Account could not be created."); setBusy(false); }
+      await api("registerStart", { name, email, password, referralCode });
+      setStep(2); setCooldown(60);
+      setMsg(`We sent a 6 digit code to ${email}. Enter it below to open your account. The code expires in 10 minutes.`);
+    } catch (e) { setMsg(e instanceof Error ? e.message : "The code could not be sent."); }
+    setBusy(false);
   }
+  async function resend() {
+    if (cooldown > 0) return;
+    setBusy(true); setMsg("");
+    try {
+      await api("registerResend", { email });
+      setCooldown(60);
+      setMsg(`A new 6 digit code was sent to ${email}. The earlier code no longer works.`);
+    } catch (e) { setMsg(e instanceof Error ? e.message : "The code could not be sent."); }
+    setBusy(false);
+  }
+  async function verify() {
+    if (!/^\d{6}$/.test(code.trim())) { setMsg("Please enter the 6 digit code from your email."); return; }
+    setBusy(true); setMsg("");
+    try {
+      await api("registerVerify", { email, code: code.trim() });
+      setMsg("Email verified. Account created. Opening your premium client panel now.");
+      window.location.href = "/app?tab=Security";
+    } catch (e) { setMsg(e instanceof Error ? e.message : "The code could not be verified."); setBusy(false); }
+  }
+  const paused = emailReady === false;
   return (
     <AuthShell title="Open your account"
       intro="Choose share projects, invest from 1 month to 6 months and track every payment inside your panel."
       footer={<>Already registered? <Link href="/login" style={{ fontWeight: 800, color: "var(--emerald2)" }}>Sign in</Link></>}>
       {!registrationOpen ? <div className="notice info">New account registration is currently switched off. Please contact support.</div> : null}
-      {referralCode ? <div className="notice info">Referral code {referralCode} is applied. Your account will be connected to your referrer team.</div> : null}
-      <div className="field"><label>Full name</label>
-        <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder="Your full name" /></div>
-      <div className="field"><label>Email address</label>
-        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" placeholder="you@example.com" /></div>
-      <PasswordField label="Create password" value={password} onChange={setPassword} autoComplete="new-password" strength />
-      <div className="field"><label>Referral code if you have one</label>
-        <input value={referralCode} onChange={(e) => setReferralCode(e.target.value)} placeholder="Referral code" /></div>
-      <label style={{ display: "flex", gap: 10, fontWeight: 500, alignItems: "flex-start" }}>
-        <input type="checkbox" style={{ width: "auto", marginTop: 4 }} checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-        <span>I have read the <Link href="/terms" style={{ fontWeight: 800 }}>terms of service</Link> and the <Link href="/risk" style={{ fontWeight: 800 }}>risk disclosure</Link>. I understand target returns are not guaranteed.</span>
-      </label>
-      {msg ? <div className={busy ? "notice info" : "notice bad"} style={{ marginTop: 14 }}>{msg}</div> : null}
-      <button className="btn gold" style={{ width: "100%", marginTop: 16 }} disabled={busy || !registrationOpen} onClick={submit}>
-        {busy ? "Creating your account" : "Create my account"}
-      </button>
+      {paused ? <div className="notice info">Account opening is paused until email verification is configured. Please contact support.</div> : null}
+      {step === 1 ? (
+        <>
+          {referralCode ? <div className="notice info">Referral code {referralCode} is applied. Your account will be connected to your referrer team.</div> : null}
+          <div className="field"><label>Full name</label>
+            <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder="Your full name" /></div>
+          <div className="field"><label>Email address</label>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" placeholder="you@example.com" /></div>
+          <PasswordField label="Create password" value={password} onChange={setPassword} autoComplete="new-password" strength />
+          <div className="field"><label>Referral code if you have one</label>
+            <input value={referralCode} onChange={(e) => setReferralCode(e.target.value)} placeholder="Referral code" /></div>
+          <label style={{ display: "flex", gap: 10, fontWeight: 500, alignItems: "flex-start" }}>
+            <input type="checkbox" style={{ width: "auto", marginTop: 4 }} checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+            <span>I have read the <Link href="/terms" style={{ fontWeight: 800 }}>terms of service</Link> and the <Link href="/risk" style={{ fontWeight: 800 }}>risk disclosure</Link>. I understand target returns are not guaranteed.</span>
+          </label>
+          <p className="small muted" style={{ marginTop: 12 }}>
+            Step 1 of 2. We email a 6 digit verification code to confirm your email address before your account is created.
+          </p>
+          {msg ? <div className="notice bad" style={{ marginTop: 14 }}>{msg}</div> : null}
+          <button className="btn gold" style={{ width: "100%", marginTop: 16 }} disabled={busy || !registrationOpen || paused} onClick={sendCode}>
+            {busy ? "Sending your code" : "Email me a verification code"}
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="small muted">Step 2 of 2. Enter the code sent to <b>{email}</b>. The code expires in 10 minutes and can be used once.</p>
+          <div className="field"><label>Email verification code</label>
+            <input inputMode="numeric" autoComplete="one-time-code" value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              placeholder="6 digit code" style={{ letterSpacing: 6, fontSize: 20, textAlign: "center" }} /></div>
+          {msg ? <div className={busy ? "notice info" : "notice info"} style={{ marginTop: 14 }}>{msg}</div> : null}
+          <button className="btn gold" style={{ width: "100%", marginTop: 16 }} disabled={busy} onClick={verify}>
+            {busy ? "Verifying your code" : "Verify code and create my account"}
+          </button>
+          <div className="row" style={{ marginTop: 14 }}>
+            <button className="btn light" disabled={busy || cooldown > 0} onClick={resend}>
+              {cooldown > 0 ? `Resend code in ${cooldown} seconds` : "Resend code"}
+            </button>
+            <button className="btn light" disabled={busy} onClick={() => { setStep(1); setCode(""); setMsg(""); }}>
+              Change my details
+            </button>
+          </div>
+          <p className="small muted" style={{ marginTop: 12 }}>
+            After your account opens, enable authenticator protection in the Security tab. Withdrawals need both your authenticator code and an email code.
+          </p>
+        </>
+      )}
     </AuthShell>
   );
 }

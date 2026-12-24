@@ -26,8 +26,8 @@ export default function LoginPage() {
       <div className="field"><label>Email address</label>
         <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" placeholder="you@example.com" /></div>
       <PasswordField label="Password" value={password} onChange={setPassword} autoComplete="current-password" onEnter={submit} />
-      <div className="field"><label>Authenticator code for admin accounts with two factor protection</label>
-        <input inputMode="numeric" value={totp} onChange={(e) => setTotp(e.target.value)} placeholder="6 digit code if enabled" /></div>
+      <div className="field"><label>Authenticator code if protection is enabled on your account</label>
+        <input inputMode="numeric" value={totp} onChange={(e) => setTotp(e.target.value)} placeholder="6 digit code" /></div>
       {msg ? <div className={busy ? "notice info" : "notice bad"}>{msg}</div> : null}
       <button className="btn gold" style={{ width: "100%" }} disabled={busy} onClick={submit}>
         {busy ? "Signing in" : "Sign in to my panel"}

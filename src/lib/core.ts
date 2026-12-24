@@ -11,6 +11,7 @@ export interface Settings {
   minDepositCents: number; minWithdrawCents: number; minInvestmentCents: number; withdrawFeePct: number;
   maintenance: boolean; requireKycWithdraw: boolean;
   oxapayKeyEnc: string; oxapaySandbox: boolean;
+  resendKeyEnc: string; emailFrom: string;
   checkoutMode: "qr" | "hosted"; enableBep20: boolean; enableTrc20: boolean; paymentLifetimeMinutes: number;
   referralEnabled: boolean; referralRates: number[]; referralMinInvestmentCents: number;
   clubTiers: { name: string; minInvestedCents: number }[];
@@ -104,6 +105,12 @@ export interface SupportTicket {
   createdAt: string; updatedAt: string;
 }
 export interface Session { tokenHash: string; userId: string; expiresAt: string }
+export interface EmailCode {
+  id: string; purpose: "register" | "withdraw";
+  email: string; userId: string; codeHash: string;
+  expiresAt: string; attempts: number; createdAt: string; lastSentAt: string; usedAt: string;
+  pendingName: string; pendingPassHash: string; pendingReferredBy: string;
+}
 
 export interface State {
   _version: number;
@@ -114,7 +121,7 @@ export interface State {
   notifications: Notification[]; updates: ProjectUpdate[]; questions: Question[];
   announcements: Announcement[]; faqs: Faq[]; audit: AuditEntry[]; commissions: Commission[]; tickets: SupportTicket[]; spotlights: InvestorSpotlight[]; partners: PartnerCompany[];
   loginHistory: { id: string; userId: string; email: string; ip: string; success: boolean; at: string }[];
-  sessions: Session[];
+  sessions: Session[]; emailCodes: EmailCode[];
 }
 
 export const uid = (p: string) =>
@@ -344,7 +351,7 @@ export function seedState(): State {
       supportEmail: "support@vireliacapital.com",
       minDepositCents: 100000, minWithdrawCents: 10000, minInvestmentCents: 100000, withdrawFeePct: 1,
       maintenance: false, requireKycWithdraw: false,
-      oxapayKeyEnc: "", oxapaySandbox: true, checkoutMode: "qr", enableBep20: true, enableTrc20: true, paymentLifetimeMinutes: 60,
+      oxapayKeyEnc: "", oxapaySandbox: true, resendKeyEnc: "", emailFrom: "", checkoutMode: "qr", enableBep20: true, enableTrc20: true, paymentLifetimeMinutes: 60,
       referralEnabled: true, referralRates: [5, 3, 2], referralMinInvestmentCents: 100000,
       clubTiers: [
         { name: "Member", minInvestedCents: 0 },
@@ -354,7 +361,7 @@ export function seedState(): State {
       ],
       aboutText: "We connect clients with share projects across real estate, healthcare, hospitality and selected global sectors. Every project publishes its company, country, risk level and target return for each term before capital is committed, and every payment, investment and settlement is recorded inside the client panel.",
       howSteps: [
-        { title: "Open your account", text: "Register in minutes and complete your profile inside the secure client panel." },
+        { title: "Open your account", text: "Register with a code sent to your email, then enable authenticator protection inside your secure client panel." },
         { title: "Choose project and term", text: "Compare sector, country, risk and target return. Terms run from 1 month to 6 months and investment starts from $1,000." },
         { title: "Pay with USDT", text: "Pay with USDT on BEP20 or TRC20 through the secure OxaPay checkout inside this site. Your investment starts the moment payment is confirmed." },
         { title: "Settle and withdraw", text: "At maturity the admin approves settlement to your balance and you request withdrawal to your wallet." },
@@ -369,7 +376,7 @@ export function seedState(): State {
         risk: "## Capital is at risk\nInvestments involve risk. The value of a share project can fall and you may receive back less than the amount you invested. Only invest money you can afford to commit for the full term you choose.\n\n## Target returns are not guaranteed\nEach project publishes a target return for every term. A target is an objective based on the project plan. It is not a promise and not a guaranteed payout. At maturity the admin reviews the project result and approves the settlement amount.\n\n## Liquidity and term commitment\nCapital committed to a project is normally held until the end of the chosen term. Early exit is not promised. The internal Exchange allows a client to list an active investment for transfer, and ownership moves only after admin approval. A buyer may not be found.\n\n## USDT payment warning\nSend only USDT on the network shown at checkout and send the exact amount. Sending on the wrong network can lose funds permanently. Balance is credited only after OxaPay confirms payment as paid.\n\n## Market reference prices\nThe stock market section is a watchlist with reference prices maintained by the admin. Company names are shown for market reference only and do not imply affiliation or endorsement.\n\n## Regulation and advice\nNothing on this website is personal investment advice or a recommendation for your individual circumstances. You are responsible for confirming that using this platform is lawful where you live.",
       },
     },
-    users: [], sessions: [],
+    users: [], sessions: [], emailCodes: [],
     projects: [
       proj({ name: "Meridian Tower Residences", company: "Meridian Property Trust", ticker: "MTR", sector: "Real Estate", country: "United Kingdom", image: "/images/residence.webp", featured: true, riskLevel: "Low", returnsByTerm: termReturns(1.8, 3.8, 5.8, 8, 10.4, 13),
         description: "Premium residential tower in a prime city district with long lease corporate tenants and professional building management. Capital funds acquisition and phased refurbishment of income producing units. Rental income is collected monthly and reported to investors through project updates." }),
@@ -406,13 +413,13 @@ export function seedState(): State {
     investments: [], payments: [], ledger: [], withdrawals: [], exchange: [], commissions: [], tickets: [], spotlights: [], partners: [], loginHistory: [],
     notifications: [], updates: [], questions: [], announcements: [],
     faqs: [
-      { id: "faq_1", q: "How do I start investing?", a: "Create a client account, choose a share project, pick a term from 1 month to 6 months, then pay with OxaPay or invest from your balance. Your investment starts automatically once payment is confirmed." },
+      { id: "faq_1", q: "How do I start investing?", a: "Create a client account with the verification code sent to your email, choose a share project, pick a term from 1 month to 6 months, then pay with OxaPay or invest from your balance. Your investment starts automatically once payment is confirmed." },
       { id: "faq_2", q: "Are returns guaranteed?", a: "No. Every project shows a target return set by the admin. Target returns are not guaranteed and investing involves risk, including possible loss of capital." },
       { id: "faq_3", q: "When do I receive my money back?", a: "At the end of your chosen term your investment enters the settlement queue. After admin approval, principal plus any approved return is credited to your balance, and you can request a withdrawal." },
       { id: "faq_4", q: "What are the market prices on this site?", a: "The stock market section is a professional watchlist. Prices are reference prices maintained by the admin and may differ from the live exchange price at the moment you view them. Listing a company does not imply any affiliation with that company." },
       { id: "faq_5", q: "How does the referral commission work?", a: "Every client receives a referral link and code. When a referred client investment is paid and activated, commission is credited to the direct referrer and to the next two upline levels at the rates published in the client panel. Commission appears in the ledger and in the team page." },
       { id: "faq_6", q: "What is the minimum investment?", a: "Share projects start from 1000 dollars unless the admin sets a different minimum on a project page. The project page always shows the exact minimum before you pay." },
-      { id: "faq_7", q: "How do withdrawals work?", a: "Submit a withdrawal request from your wallet with your crypto wallet address. The admin reviews, approves and pays it manually, then records the transaction hash in your panel." },
+      { id: "faq_7", q: "How do withdrawals work?", a: "Submit a withdrawal request from your wallet with your crypto wallet address, your authenticator code and a code sent to your email. The admin reviews, approves and pays it manually, then records the transaction reference in your panel." },
     ],
     audit: [],
   };
@@ -423,7 +430,7 @@ export function normalizeState(raw: unknown): State {
   if (!raw || typeof raw !== "object") return seed;
   const s = raw as State;
   s.settings = { ...seed.settings, ...(s.settings || {}) };
-  for (const k of ["users", "projects", "stocks", "investments", "payments", "ledger", "withdrawals", "exchange", "notifications", "updates", "questions", "announcements", "faqs", "audit", "sessions", "commissions", "tickets", "spotlights", "partners", "loginHistory"] as const) {
+  for (const k of ["users", "projects", "stocks", "investments", "payments", "ledger", "withdrawals", "exchange", "notifications", "updates", "questions", "announcements", "faqs", "audit", "sessions", "commissions", "tickets", "spotlights", "partners", "loginHistory", "emailCodes"] as const) {
     if (!Array.isArray(s[k])) (s as unknown as Record<string, unknown>)[k] = seed[k];
   }
   if (!s.settings.checkoutMode) s.settings.checkoutMode = "qr";
@@ -445,7 +452,12 @@ export function normalizeState(raw: unknown): State {
     if (u.rankingHidden === undefined) u.rankingHidden = false;
     if (u.totpSecretEnc === undefined) u.totpSecretEnc = "";
     if (u.totpEnabled === undefined) u.totpEnabled = false;
+    if (!u.referralCode) u.referralCode = deriveReferralCode(s, u);
   }
+  if (s.settings.resendKeyEnc === undefined) s.settings.resendKeyEnc = "";
+  if (s.settings.emailFrom === undefined) s.settings.emailFrom = "";
+  const cutoff = Date.now() - 864e5;
+  s.emailCodes = s.emailCodes.filter((c) => !c.usedAt && new Date(c.expiresAt).getTime() > cutoff);
   const seedSettings = seedState().settings;
   s.settings.aboutText = s.settings.aboutText || seedSettings.aboutText;
   if (!Array.isArray(s.settings.howSteps) || !s.settings.howSteps.length) s.settings.howSteps = seedSettings.howSteps;
@@ -481,4 +493,139 @@ export function investorRanking(state: State) {
 }
 export function initialsOf(name: string): string {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "VC";
+}
+
+/** Stable referral code for an existing account that has none yet. */
+export function deriveReferralCode(state: State, user: User): string {
+  const base = ("VC" + user.id.replace(/[^A-Za-z0-9]/g, "").toUpperCase()).slice(0, 10);
+  let code = base;
+  let n = 2;
+  while (state.users.some((u) => u.id !== user.id && u.referralCode === code)) code = `${base}${n++}`;
+  return code;
+}
+
+/**
+ * Resolve a referral code or referral link to its owner. The owner admin code
+ * is the first code on the platform and roots the chain for the first clients.
+ * Client codes keep working exactly as before.
+ */
+export function findReferrer(state: State, input: string): User | undefined {
+  let value = String(input || "").trim();
+  const match = value.match(/ref=([A-Za-z0-9]+)/);
+  if (match) value = match[1];
+  const code = value.toUpperCase();
+  if (!code) return undefined;
+  return state.users.find((u) => u.referralCode === code && (u.role === "admin" || u.role === "client") && !u.blocked);
+}
+
+export const OTP_TTL_MS = 10 * 60e3;
+export const OTP_MAX_ATTEMPTS = 5;
+export const OTP_RESEND_COOLDOWN_MS = 60e3;
+
+function hashEquals(a: string, b: string): boolean {
+  if (!a || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/**
+ * Issue a fresh email code. Only the hash is stored. Issuing replaces any
+ * earlier unused code for the same purpose and account, so an old code stops
+ * working as soon as a new one is sent. Resends inside the cooldown are refused.
+ */
+export function issueEmailCode(
+  state: State,
+  input: { purpose: EmailCode["purpose"]; email: string; userId?: string; codeHash: string;
+    pendingName?: string; pendingPassHash?: string; pendingReferredBy?: string },
+  nowMs = Date.now(),
+): EmailCode {
+  const email = input.email.toLowerCase();
+  const existing = state.emailCodes.find((c) => c.purpose === input.purpose && !c.usedAt &&
+    (input.purpose === "withdraw" ? c.userId === (input.userId || "") : c.email === email));
+  if (existing && nowMs - new Date(existing.lastSentAt).getTime() < OTP_RESEND_COOLDOWN_MS) {
+    throw new Error("A code was sent recently. Please wait a minute before asking for a new code.");
+  }
+  state.emailCodes = state.emailCodes.filter((c) => c !== existing);
+  const record: EmailCode = {
+    id: uid("otp"), purpose: input.purpose, email, userId: input.userId || "",
+    codeHash: input.codeHash,
+    expiresAt: new Date(nowMs + OTP_TTL_MS).toISOString(),
+    attempts: 0, createdAt: new Date(nowMs).toISOString(),
+    lastSentAt: new Date(nowMs).toISOString(), usedAt: "",
+    pendingName: input.pendingName || existing?.pendingName || "",
+    pendingPassHash: input.pendingPassHash || existing?.pendingPassHash || "",
+    pendingReferredBy: input.pendingReferredBy ?? existing?.pendingReferredBy ?? "",
+  };
+  state.emailCodes.unshift(record);
+  return record;
+}
+
+export type OtpResult =
+  | { ok: true; record: EmailCode }
+  | { ok: false; error: string };
+
+/**
+ * Verify an email code by hash. Wrong codes count toward the attempt limit,
+ * expired and exhausted codes are refused, and a correct code works once only.
+ * The caller must persist state even when verification fails so attempts count.
+ */
+export function verifyEmailCode(
+  state: State,
+  input: { purpose: EmailCode["purpose"]; email: string; userId?: string; codeHash: string },
+  nowMs = Date.now(),
+): OtpResult {
+  const email = input.email.toLowerCase();
+  const record = state.emailCodes.find((c) => c.purpose === input.purpose && !c.usedAt &&
+    (input.purpose === "withdraw" ? c.userId === (input.userId || "") && c.email === email : c.email === email));
+  if (!record) return { ok: false, error: "No active code was found. Please ask for a new code." };
+  if (new Date(record.expiresAt).getTime() <= nowMs) {
+    record.usedAt = new Date(nowMs).toISOString();
+    return { ok: false, error: "This code has expired. Please ask for a new code." };
+  }
+  if (record.attempts >= OTP_MAX_ATTEMPTS) {
+    return { ok: false, error: "Too many incorrect codes. Please ask for a new code." };
+  }
+  if (!hashEquals(record.codeHash, input.codeHash)) {
+    record.attempts += 1;
+    return { ok: false, error: record.attempts >= OTP_MAX_ATTEMPTS
+      ? "Too many incorrect codes. Please ask for a new code."
+      : "The code is incorrect. Please check your email and try again." };
+  }
+  record.usedAt = new Date(nowMs).toISOString();
+  return { ok: true, record };
+}
+
+/**
+ * Create a withdrawal only after both security checks pass. Nothing is held
+ * and no record is created when either check fails.
+ */
+export function createWithdrawal(
+  state: State, user: User,
+  input: { amountCents: number; network: string; walletAddress: string;
+    authenticatorOk: boolean; emailCodeOk: boolean },
+): Withdrawal {
+  if (!user.totpEnabled) throw new Error("Enable authenticator protection in the Security tab before requesting a withdrawal.");
+  if (!input.authenticatorOk) throw new Error("The authenticator code is incorrect. No withdrawal was created.");
+  if (!input.emailCodeOk) throw new Error("The email code is incorrect or expired. No withdrawal was created.");
+  if (input.amountCents < state.settings.minWithdrawCents) {
+    throw new Error(`Minimum withdrawal is ${fmtUsd(state.settings.minWithdrawCents)}.`);
+  }
+  if (!input.walletAddress) throw new Error("Please add your wallet address first.");
+  if (state.settings.requireKycWithdraw && user.kycStatus !== "approved") {
+    throw new Error("Identity verification must be approved before withdrawal.");
+  }
+  const feeCents = Math.round((input.amountCents * state.settings.withdrawFeePct) / 100);
+  if (user.balanceCents < input.amountCents + feeCents) {
+    throw new Error("Your balance does not cover the amount plus fee.");
+  }
+  credit(state, user, -(input.amountCents + feeCents), "withdrawal_hold", "", "Withdrawal request placed");
+  const withdrawal: Withdrawal = {
+    id: uid("wd"), userId: user.id, amountCents: input.amountCents, feeCents,
+    walletAddress: input.walletAddress, network: input.network,
+    status: "pending", txHash: "", note: "", createdAt: nowIso(), decidedAt: "",
+  };
+  state.withdrawals.unshift(withdrawal);
+  notify(state, user.id, "Withdrawal requested", `${fmtUsd(input.amountCents)} withdrawal is waiting for admin approval.`);
+  return withdrawal;
 }
