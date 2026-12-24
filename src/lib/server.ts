@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { decryptSecret, hashToken } from "./security";
 import { configuredSiteUrl } from "./site";
 import { emailConfig } from "./email";
-import { cleanFrontText } from "./frontText";
+import { cleanFrontText, cleanInviteText } from "./frontText";
 import { loadState, storageKind } from "./store";
 import {
   clubTierFor, gatewayCheckoutAvailable, initialsOf, investorRanking, projectBackers, projectRaisedCents,
@@ -82,6 +82,7 @@ export function publicView(state: State) {
       registrationEnabled: s.registrationEnabled, legalPages: { terms: cleanFrontText(s.legalPages?.terms), privacy: cleanFrontText(s.legalPages?.privacy), risk: cleanFrontText(s.legalPages?.risk) }, rankingEnabled: s.rankingEnabled,
       clubTiers: cleanList(s.clubTiers, ["name"]),
       gatewayEnabled: s.oxapayEnabled === true,
+      manualDepositOpen: Boolean((s.manualDepositBep20Address || '').trim() || (s.manualDepositTrc20Address || '').trim()),
       gatewayConfigured: gatewayCheckoutAvailable(state),
       emailConfigured: emailConfig(state).configured,
       emailVerificationEnabled: s.emailVerificationEnabled === true,
@@ -119,9 +120,9 @@ export function clientView(state: State, user: User) {
       instructions: state.settings.manualDepositInstructions || "",
       minDepositCents: state.settings.minDepositCents,
     },
-    ledger: state.ledger.filter((l) => l.userId === user.id).slice(0, 100),
+    ledger: state.ledger.filter((l) => l.userId === user.id).slice(0, 100).map((l) => ({ ...l, type: l.type === "referral_commission" ? "invite_commission" : l.type, note: cleanInviteText(l.note) })),
     withdrawals: state.withdrawals.filter((w) => w.userId === user.id),
-    notifications: state.notifications.filter((n) => n.userId === user.id).slice(0, 50),
+    notifications: state.notifications.filter((n) => n.userId === user.id).slice(0, 50).map((n) => ({ ...n, title: cleanInviteText(n.title), body: cleanInviteText(n.body) })),
     exchange: state.exchange.filter((e) => e.status === "listed" || e.sellerId === user.id || e.buyerId === user.id),
     questions: state.questions.filter((q) => q.userId === user.id),
     referrals: state.users.filter((u) => u.referredBy === user.id)
@@ -218,7 +219,7 @@ export function adminView(state: State) {
       tier: clubTierFor(state, user.id), totalCents,
       rankingOptOut: user.rankingOptOut, rankingHidden: user.rankingHidden,
     })),
-    notifications: state.notifications.slice(0, 200),
+    notifications: state.notifications.slice(0, 200).map((n) => ({ ...n, title: cleanInviteText(n.title), body: cleanInviteText(n.body) })),
     loginHistory: state.loginHistory.slice(0, 100),
     integrity: (() => {
       const ledgerByUser = new Map<string, number>();

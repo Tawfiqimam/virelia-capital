@@ -135,7 +135,7 @@ export async function POST(req: Request) {
         if (!strongPassword(password)) return err("Password must be at least 10 characters and include letters and numbers.");
         const refInput = str(body.referralCode, 300);
         const referrer = refInput ? findReferrer(state, refInput) : undefined;
-        if (refInput && !referrer) return err("The referral code was not found. Please check the code or leave it empty.");
+        if (refInput && !referrer) return err("The invite code was not found. Please check the code or leave it empty.");
         pending = { name, passHash: hashPassword(password), referredBy: referrer?.id || "" };
       } else {
         const existing = state.emailCodes.find((c) => c.purpose === "register" && c.email === email && !c.usedAt);
@@ -212,7 +212,7 @@ export async function POST(req: Request) {
       if (!strongPassword(password)) return err("Password must be at least 10 characters and include letters and numbers.");
       const refInput = str(body.referralCode, 300);
       const referrer = refInput ? findReferrer(state, refInput) : undefined;
-      if (refInput && !referrer) return err("The referral code was not found. Please check the code or leave it empty.");
+      if (refInput && !referrer) return err("The invite code was not found. Please check the code or leave it empty.");
       const created = await updateState((s): { id?: string; error?: string } => {
         if (emailVerificationRequired(s)) return { error: "Please verify the code sent to your email to complete account opening." };
         if (!s.settings.registrationEnabled) return { error: "New account registration is currently switched off. Please contact support." };

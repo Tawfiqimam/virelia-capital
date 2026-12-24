@@ -71,7 +71,7 @@ export default async function HomePage() {
       <section className="counterband">
         <div className="wrap countergrid">
           <Reveal><div className="counter"><b><CountUp value={pub.stats.activeProjects} /></b><span>Open share projects</span><p>Across {sectors} sectors with clear terms</p></div></Reveal>
-          <Reveal delay={90}><div className="counter"><b><CountUp value={pub.stats.registeredClients} /></b><span>Registered investors</span><p>{pub.stats.registeredClients > 0 ? "Growing through referral teams" : "Be among the first investors"}</p></div></Reveal>
+          <Reveal delay={90}><div className="counter"><b><CountUp value={pub.stats.registeredClients} /></b><span>Registered investors</span><p>{pub.stats.registeredClients > 0 ? "Growing through invite teams" : "Be among the first investors"}</p></div></Reveal>
           <Reveal delay={180}><div className="counter"><b><CountUp value={pub.stocks.length} /></b><span>Market listings</span><p>Leading companies in the terminal</p></div></Reveal>
           <Reveal delay={270}><div className="counter"><b><CountUp value={pub.stats.totalInvestedCents} money /></b><span>Total invested</span><p>Recorded live on the platform</p></div></Reveal>
         </div>
@@ -173,7 +173,7 @@ export default async function HomePage() {
                       textAlign: "center",
                       paddingTop: r.rank === 1 ? 36 : 24,
                       borderTop: `5px solid ${r.rank === 1 ? "#c9a227" : r.rank === 2 ? "#9aa7b4" : "#b07a45"}`,
-                      background: r.rank === 1 ? "linear-gradient(180deg,#fff8e6,#ffffff)" : "#ffffff",
+                      
                     }}>
                       <Trophy size={r.rank === 1 ? 38 : 30} color={r.rank === 1 ? "#b98a1d" : "#7c8a99"} />
                       <div className="kicker" style={{ marginTop: 10 }}>Rank {r.rank}</div>

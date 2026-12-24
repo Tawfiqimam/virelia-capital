@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/server";
+import { cleanInviteText } from "@/lib/frontText";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,7 @@ export async function GET() {
     [],
     ["date", "type", "description", "amount_usd", "balance_after_usd"],
     ...state.ledger.filter((l) => l.userId === user.id).map((l) => [
-      l.createdAt, l.type, l.note, (l.amountCents / 100).toFixed(2), (l.balanceAfterCents / 100).toFixed(2),
+      l.createdAt, l.type === "referral_commission" ? "invite_commission" : l.type, cleanInviteText(l.note), (l.amountCents / 100).toFixed(2), (l.balanceAfterCents / 100).toFixed(2),
     ]),
   ];
   return new Response(rows.map((r) => r.map(esc).join(",")).join("\n"), {

@@ -4,7 +4,7 @@ import QRCode from "qrcode";
 import { api, AreaChart, BarChart, fmtDate, fmtUsd, LogoMark } from "@/components/ui";
 
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-const TABS = ["Overview", "Projects", "Stocks", "Users", "Investments", "Deposits", "Payments", "Withdrawals", "Exchange", "Referrals", "Support", "Content", "Settings", "Audit Log"];
+const TABS = ["Overview", "Projects", "Stocks", "Users", "Investments", "Deposits", "Payments", "Withdrawals", "Exchange", "Invites", "Support", "Content", "Settings", "Audit Log"];
 const dollars = (cents: number) => String((cents || 0) / 100);
 const toCents = (v: string) => Math.round(Number(v || 0) * 100);
 
@@ -142,14 +142,14 @@ export default function AdminPanel() {
                   )) : <p className="muted">No paid client investments yet. Ranking fills automatically from real investment records.</p>}
                 </div>
                 <div className="card">
-                  <h3>Top referrers from real data</h3>
+                  <h3>Top inviters from real data</h3>
                   {(data.referralStats?.topReferrers || []).filter((r: Any) => r.commissionCents > 0).length
                     ? data.referralStats.topReferrers.filter((r: Any) => r.commissionCents > 0).map((r: Any, idx: number) => (
                       <div className="spread" key={r.id} style={{ padding: "8px 0", borderBottom: "1px solid var(--line)" }}>
                         <span><b>{idx + 1}. {r.name}</b> <span className="small muted">{r.email}</span></span>
                         <b>{fmtUsd(r.commissionCents)}</b>
                       </div>
-                    )) : <p className="muted">No referral commission paid yet.</p>}
+                    )) : <p className="muted">No invite commission paid yet.</p>}
                 </div>
               </div>
               <div className="card" style={{ marginTop: 20 }}>
@@ -189,7 +189,7 @@ export default function AdminPanel() {
           {tab === "Users" && (
             <>
             <div className="field" style={{ maxWidth: 420 }}><label>Search clients</label>
-              <input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Name, email, country or referral code" /></div>
+              <input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Name, email, country or invite code" /></div>
             <div className="tablewrap"><table>
               <thead><tr><th>Client</th><th>Balance</th><th>Total invested</th><th>Club</th><th>Identity</th><th>Status</th><th>Actions</th></tr></thead>
               <tbody>
@@ -372,7 +372,7 @@ export default function AdminPanel() {
             </table></div>
           )}
 
-          {tab === "Referrals" && <ReferralsAdmin data={data} />}
+          {tab === "Invites" && <ReferralsAdmin data={data} />}
           {tab === "Support" && <SupportAdmin data={data} run={run} />}
           {tab === "Content" && <ContentAdmin data={data} run={run} />}
           {tab === "Settings" && <SettingsAdmin data={data} run={run} load={load} />}
@@ -599,18 +599,18 @@ function ReferralsAdmin({ data }: Any) {
             <p className="muted">Commission paid level {i + 1} at {data.settings.referralRates?.[i] ?? 0}%</p></div>
         ))}
         <div className="card"><div className="bigstat">{data.settings.referralEnabled ? "On" : "Off"}</div>
-          <p className="muted">Referral programme. Rates are set in Settings.</p></div>
+          <p className="muted">Invite programme. Rates are set in Settings.</p></div>
       </div>
       <div className="grid grid2" style={{ alignItems: "start" }}>
         <div className="card">
-          <h3>Top referrers</h3>
+          <h3>Top inviters</h3>
           {(data.referralStats?.topReferrers || []).length ? data.referralStats.topReferrers.map((r: Any) => (
             <div className="spread" key={r.id} style={{ padding: "10px 0", borderBottom: "1px solid var(--line)" }}>
               <span><b>{r.name}</b><br /><span className="small muted">{r.email} code {r.referralCode}</span></span>
               <span style={{ textAlign: "right" }}>{fmtUsd(r.commissionCents)}<br />
-                <span className="small muted">{r.directReferrals} direct, team of {r.teamSize}</span></span>
+                <span className="small muted">{r.directReferrals} direct invites, team of {r.teamSize}</span></span>
             </div>
-          )) : <p className="muted">Referral activity will appear here from real client records.</p>}
+          )) : <p className="muted">Invite activity will appear here from real client records.</p>}
         </div>
         <div className="card">
           <h3>Client team tree</h3>
@@ -620,7 +620,7 @@ function ReferralsAdmin({ data }: Any) {
             </select></div>
           {selected ? tree(selected.id, 3).length
             ? tree(selected.id, 3).map((n: Any) => renderNode(n, 1))
-            : <p className="muted">This client has no referrals yet.</p>
+            : <p className="muted">This client has no invites yet.</p>
             : <p className="muted">Registered clients will appear here.</p>}
         </div>
       </div>
@@ -1071,10 +1071,10 @@ function SettingsAdmin({ data, run, load }: Any) {
             <div className="field"><label>Withdrawal fee percent</label><input type="number" step="0.1" value={form.withdrawFeePct} onChange={(e) => set("withdrawFeePct", e.target.value)} /></div>
             <div className="field"><label>Default minimum investment USD</label><input type="number" value={form.minInvestment} onChange={(e) => set("minInvestment", e.target.value)} /></div>
           </div>
-          <h3 style={{ marginTop: 22 }}>Referral commission</h3>
+          <h3 style={{ marginTop: 22 }}>Invite commission</h3>
           <label style={{ display: "flex", gap: 10, fontWeight: 600, marginBottom: 12 }}>
             <input type="checkbox" style={{ width: "auto" }} checked={form.referralEnabled} onChange={(e) => set("referralEnabled", e.target.checked)} />
-            <span>Referral programme enabled</span>
+            <span>Invite programme enabled</span>
           </label>
           <div className="formgrid">
             {[0, 1, 2].map((i) => (
@@ -1297,19 +1297,19 @@ function OwnerReferralCard({ data, setMsg, plain }: Any) {
   }
   return (
     <div className="card" style={{ marginBottom: 20 }}>
-      <h3>Your first referral code</h3>
+      <h3>Your first invite code</h3>
       <p className="muted">
-        This is the owner referral code and the first code on the platform. Share the link with your first clients.
+        This is the owner invite code and the first code on the platform. Share the link with your first clients.
         They join under you as the root of the chain, and commission levels build from there.
       </p>
       <div className="row" style={{ marginBottom: 14 }}>
         <span className="badge goldb" style={{ fontSize: 16, padding: "8px 14px" }}>Code {owner.referralCode}</span>
-        <button className="btn small" onClick={() => copy(owner.referralCode, "Owner referral code copied.")}>Copy code</button>
+        <button className="btn small" onClick={() => copy(owner.referralCode, "Owner invite code copied.")}>Copy code</button>
       </div>
-      <div className="field"><label>Owner referral link</label>
+      <div className="field"><label>Owner invite link</label>
         <input readOnly value={link} /></div>
       <div className="row">
-        <button className="btn small gold" onClick={() => copy(link, "Owner referral link copied.")}>Copy referral link</button>
+        <button className="btn small gold" onClick={() => copy(link, "Owner invite link copied.")}>Copy invite link</button>
         {copied && plain ? <span className="small muted">{copied}</span> : null}
       </div>
     </div>

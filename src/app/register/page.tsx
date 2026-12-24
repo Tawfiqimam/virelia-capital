@@ -82,14 +82,14 @@ function RegisterForm() {
       {paused ? <div className="notice info">Account opening is paused until email verification is configured. Please contact support.</div> : null}
       {step === 1 ? (
         <>
-          {referralCode ? <div className="notice info">Referral code {referralCode} is applied. Your account will be connected to your referrer team.</div> : null}
+          {referralCode ? <div className="notice info">Invite code {referralCode} is applied. Your account will be connected to your invite team.</div> : null}
           <div className="field"><label>Full name</label>
             <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder="Your full name" /></div>
           <div className="field"><label>Email address</label>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" placeholder="you@example.com" /></div>
           <PasswordField label="Create password" value={password} onChange={setPassword} autoComplete="new-password" strength />
-          <div className="field"><label>Referral code if you have one</label>
-            <input value={referralCode} onChange={(e) => setReferralCode(e.target.value)} placeholder="Referral code" /></div>
+          <div className="field"><label>Invite code if you have one</label>
+            <input value={referralCode} onChange={(e) => setReferralCode(e.target.value)} placeholder="Invite code" /></div>
           <label style={{ display: "flex", gap: 10, fontWeight: 500, alignItems: "flex-start" }}>
             <input type="checkbox" style={{ width: "auto", marginTop: 4 }} checked={agree} onChange={(e) => setAgree(e.target.checked)} />
             <span>I have read the <Link href="/terms" style={{ fontWeight: 800 }}>terms of service</Link> and the <Link href="/risk" style={{ fontWeight: 800 }}>risk disclosure</Link>. I understand target returns are not guaranteed.</span>

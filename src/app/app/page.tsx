@@ -7,10 +7,10 @@ import { api, AreaChart, BarChart, CheckoutPanel, CountUp, fmtDate, fmtUsd, Inve
 
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const TABS = ["Overview", "Invest", "Portfolio", "Exchange", "Wallet", "Smart Auto Invest", "Referrals", "Support", "Notifications", "Profile", "Security"];
+const TABS = ["Overview", "Invest", "Portfolio", "Exchange", "Wallet", "Smart Auto Invest", "Invites", "Support", "Notifications", "Profile", "Security"];
 const TAB_ICONS: Record<string, typeof LayoutDashboard> = {
   Overview: LayoutDashboard, Invest: TrendingUp, Portfolio: Briefcase, Exchange: ArrowLeftRight,
-  Wallet: Wallet, "Smart Auto Invest": Sparkles, Referrals: Gift, Support: LifeBuoy,
+  Wallet: Wallet, "Smart Auto Invest": Sparkles, Invites: Gift, Support: LifeBuoy,
   Notifications: Bell, Profile: UserRound, Security: ShieldCheck,
 };
 
@@ -47,7 +47,7 @@ export default function ClientPanel() {
   const [toast, setToast] = useState("");
   function copyReferral() {
     navigator.clipboard?.writeText(`${window.location.origin}/register?ref=${user.referralCode}`);
-    setToast("Referral link copied.");
+    setToast("Invite link copied.");
     setTimeout(() => setToast(""), 2600);
   }
   async function confirmBuy() {
@@ -199,8 +199,8 @@ export default function ClientPanel() {
               </div>
             </div>
             <div className="cpheadside">
-              <button className="referchip" onClick={copyReferral} title="Copy referral link">
-                <span>Refer</span><b>{user.referralCode}</b><span aria-hidden>⧉</span>
+              <button className="referchip" onClick={copyReferral} title="Copy invite link">
+                <span>Invite</span><b>{user.referralCode}</b><span aria-hidden>⧉</span>
               </button>
               <button className="btn small ghost" onClick={() => run(async () => { await api("logout"); window.location.href = "/"; }, "Signed out.")}>Sign out</button>
             </div>
@@ -235,7 +235,7 @@ export default function ClientPanel() {
                 <div className="row">
                   <button className="btn" onClick={() => setTab("Invest")}>Invest</button>
                   <button className="btn light" onClick={() => setTab("Wallet")}>Wallet</button>
-                  <button className="referchip" onClick={copyReferral}><span>Refer</span><b>{user.referralCode}</b><span aria-hidden>⧉</span></button>
+                  <button className="referchip" onClick={copyReferral}><span>Invite</span><b>{user.referralCode}</b><span aria-hidden>⧉</span></button>
                 </div>
               </div>
               <div className="cpbalance">
@@ -277,7 +277,7 @@ export default function ClientPanel() {
                 <div className="card cpstat"><div className="bigstat"><CountUp value={totalPurchased} money /></div><p className="muted">Total purchased shares</p></div>
                 <div className="card cpstat"><div className="bigstat"><CountUp value={expected} money /></div><p className="muted">Target value at maturity</p></div>
                 <div className="card cpstat"><div className="bigstat"><CountUp value={data.totalCommissionCents || 0} money /></div><p className="muted">Commission earned</p></div>
-                <div className="card cpstat"><div className="bigstat"><CountUp value={teamCount} /></div><p className="muted">Referral team members</p></div>
+                <div className="card cpstat"><div className="bigstat"><CountUp value={teamCount} /></div><p className="muted">Invite team members</p></div>
                 <div className="card cpstat"><div className="bigstat">{active.length}</div><p className="muted">Active purchased shares</p></div>
                 <div className="card"><div className="bigstat">{daysLeft === null ? "Ready" : `${daysLeft} days`}</div>
                   <p className="muted">{nearest ? `Until ${projectName(nearest.projectId)} matures` : "Nearest maturity countdown"}</p></div>
@@ -737,21 +737,21 @@ export default function ClientPanel() {
 
           {tab === "Smart Auto Invest" && <AutoInvest user={user} projects={pub.projects || []} onSave={load} setMsg={setMsg} />}
 
-          {tab === "Referrals" && (
+          {tab === "Invites" && (
             <>
               <div className="card" style={{ marginBottom: 20 }}>
-                <h3>Your team and referral commission</h3>
+                <h3>Your team and invite commission</h3>
                 <p className="muted">
-                  Share your referral link. When a client in your chain completes a paid and activated investment,
+                  Share your invite link. When a client in your chain completes a paid and activated investment,
                   commission is credited to your balance for up to 3 levels at the published rates.
                   Level 1 pays {pub.settings.referralRates?.[0] ?? 0}%. Level 2 pays {pub.settings.referralRates?.[1] ?? 0}%. Level 3 pays {pub.settings.referralRates?.[2] ?? 0}%.
-                  {pub.settings.referralEnabled ? "" : " The referral programme is currently switched off by the admin."}
+                  {pub.settings.referralEnabled ? "" : " The invite programme is currently switched off by the team."}
                 </p>
                 <div className="row">
-                  <button className="referchip" onClick={copyReferral}><span>Refer</span><b>{user.referralCode}</b><span aria-hidden>⧉</span></button>
+                  <button className="referchip" onClick={copyReferral}><span>Invite</span><b>{user.referralCode}</b><span aria-hidden>⧉</span></button>
                   <span className="badge goldb">Code {user.referralCode}</span>
                   <span className="badge">{user.clubTier}</span>
-                  {data.upline ? <span className="badge navyb">Your upline {data.upline.name} code {data.upline.referralCode}</span> : <span className="badge navyb">No upline. You joined directly.</span>}
+                  {data.upline ? <span className="badge navyb">Invited by {data.upline.name} code {data.upline.referralCode}</span> : <span className="badge navyb">You joined directly.</span>}
                 </div>
                 <div className="grid grid4" style={{ marginTop: 20 }}>
                   <div className="statbox" style={{ background: "#f0f5fb" }}><b style={{ color: "var(--navy)" }}>{data.teamCounts?.[0] || 0}</b><span style={{ color: "var(--muted)" }}>Level 1 team</span></div>
@@ -764,7 +764,7 @@ export default function ClientPanel() {
                 <div className="card">
                   <h3>Team tree</h3>
                   {(data.team || []).length ? (data.team || []).map((n: Any) => <TeamNode key={n.id} node={n} level={1} />)
-                    : <p className="muted">Clients who register with your link will appear here with their own referrals below them, up to 3 levels.</p>}
+                    : <p className="muted">Clients who register with your link will appear here with their own invites below them, up to 3 levels.</p>}
                 </div>
                 <div className="card">
                   <h3>Commission history</h3>
@@ -980,7 +980,7 @@ function Profile({ user, data, onSave, setMsg }: Any) {
           </div>
         </div>
         <div className="cpheadside">
-          <button className="referchip" onClick={() => { navigator.clipboard?.writeText(`${window.location.origin}/register?ref=${user.referralCode}`); setMsg("Referral link copied."); }}><span>Refer</span><b>{user.referralCode}</b><span aria-hidden>⧉</span></button>
+          <button className="referchip" onClick={() => { navigator.clipboard?.writeText(`${window.location.origin}/register?ref=${user.referralCode}`); setMsg("Invite link copied."); }}><span>Invite</span><b>{user.referralCode}</b><span aria-hidden>⧉</span></button>
         </div>
       </div>
       <h3>Profile and identity verification</h3>
