@@ -30,11 +30,11 @@ export default function AdminPanel() {
     try { await fn(); setMsg(ok); await load(); }
     catch (e) { setMsg(e instanceof Error ? e.message : "Action failed."); }
   }
-  if (!pub) return <section className="section"><div className="wrap"><p className="muted">Loading admin panel.</p></div></section>;
+  if (!pub) return <section className="section ownerpanel"><div className="wrap"><p className="muted">Loading admin panel.</p></div></section>;
   if (!data) {
     const setup = pub.ownerSetupOpen;
     return (
-      <section className="section"><div className="wrap">
+      <section className="section ownerpanel"><div className="wrap">
         <div className="card authbox">
           <div className="kicker">Admin Panel</div>
           <div className="brandrow dark"><LogoMark size={42} /><span>Virelia Capital</span></div>
@@ -63,7 +63,7 @@ export default function AdminPanel() {
   const userEmail = (id: string) => data.users.find((u: Any) => u.id === id)?.email || id;
   const projectName = (id: string) => data.projects.find((p: Any) => p.id === id)?.name || "Project";
   return (
-    <>
+    <div className="ownerpanel">
       <section className="panelhead">
         <div className="wrap spread">
           <div>
@@ -391,7 +391,7 @@ export default function AdminPanel() {
           </div>
         </div>
       </section>
-    </>
+    </div>
   );
 }
 
