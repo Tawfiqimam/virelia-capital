@@ -2,11 +2,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
-import { api, AreaChart, BarChart, CheckoutPanel, CountUp, fmtDate, fmtUsd, InvestBox, NetworkSelect, ProjectCard, Spark, type CheckoutData, type PublicProject } from "@/components/ui";
+import { ArrowLeftRight, Bell, Briefcase, Coins, Gift, LayoutDashboard, LifeBuoy, ShieldCheck, Sparkles, TrendingUp, UserRound, Wallet } from "lucide-react";
+import { api, AreaChart, BarChart, CheckoutPanel, CountUp, fmtDate, fmtUsd, InvestBox, LogoMark, NetworkSelect, ProjectCard, Spark, type CheckoutData, type PublicProject } from "@/components/ui";
 
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const TABS = ["Overview", "Invest", "Portfolio", "Exchange", "Wallet", "Smart Auto Invest", "Referrals", "Support", "Notifications", "Profile", "Security"];
+const TAB_ICONS: Record<string, typeof LayoutDashboard> = {
+  Overview: LayoutDashboard, Invest: TrendingUp, Portfolio: Briefcase, Exchange: ArrowLeftRight,
+  Wallet: Wallet, "Smart Auto Invest": Sparkles, Referrals: Gift, Support: LifeBuoy,
+  Notifications: Bell, Profile: UserRound, Security: ShieldCheck,
+};
 
 export default function ClientPanel() {
   const [data, setData] = useState<Any | null>(null);
@@ -30,6 +36,10 @@ export default function ClientPanel() {
   const [buyErr, setBuyErr] = useState("");
   const [showDirect, setShowDirect] = useState(false);
   const [success, setSuccess] = useState<Any | null>(null);
+  const [sellSel, setSellSel] = useState<Any | null>(null);
+  const [sellBusy, setSellBusy] = useState(false);
+  const [sellErr, setSellErr] = useState("");
+  const [sellSuccess, setSellSuccess] = useState<Any | null>(null);
   const [toast, setToast] = useState("");
   function copyReferral() {
     navigator.clipboard?.writeText(`${window.location.origin}/register?ref=${user.referralCode}`);
@@ -47,6 +57,17 @@ export default function ClientPanel() {
       await load();
     } catch (e) { setBuyErr(e instanceof Error ? e.message : "Purchase could not complete."); }
     setBuyBusy(false);
+  }
+  async function confirmSell() {
+    if (!sellSel) return;
+    setSellBusy(true); setSellErr("");
+    try {
+      await api("exchangeList", { investmentId: sellSel.inv.id, priceCents: sellSel.priceCents });
+      setSellSuccess({ name: projectName(sellSel.inv.projectId), priceCents: sellSel.priceCents });
+      setSellSel(null);
+      await load();
+    } catch (e) { setSellErr(e instanceof Error ? e.message : "Listing could not complete."); }
+    setSellBusy(false);
   }
   const load = useCallback(async () => {
     const res = await fetch("/api/state?scope=client");
@@ -119,7 +140,8 @@ export default function ClientPanel() {
       <div className="skeleton" style={{ height: 54, maxWidth: 420, marginBottom: 20 }} />
       <div className="grid grid4">{[0,1,2,3].map((i) => <div className="skeleton" key={i} style={{ height: 120 }} />)}</div>
       <div className="skeleton" style={{ height: 260, marginTop: 20 }} />
-      <p className="muted" style={{ marginTop: 16 }}>Opening your premium client panel.</p><div className="grid grid3" style={{ marginTop: 20 }}>{[0,1,2].map((i) => <div className="skeleton" key={i} style={{ height: 180 }} />)}</div>
+      <div className="brandrow dark" style={{ marginTop: 16 }}><LogoMark size={40} /><span>Virelia Capital</span></div>
+      <p className="muted" style={{ marginTop: 10 }}>Opening your premium client panel.</p><div className="grid grid3" style={{ marginTop: 20 }}>{[0,1,2].map((i) => <div className="skeleton" key={i} style={{ height: 180 }} />)}</div>
     </div></section>
   );
   const unread = (data.notifications || []).filter((n: Any) => !n.read).length;
@@ -148,6 +170,7 @@ export default function ClientPanel() {
           <div className="cpprofile">
             <div className="cpavatar" aria-hidden>{initials}</div>
             <div className="cpwho">
+              <div className="brandrow"><LogoMark size={36} /><span>Virelia Capital</span></div>
               <div className="eyebrow">Client Panel</div>
               <h1>{user.name}</h1>
               <p className="muted">{user.email}</p>
@@ -172,12 +195,16 @@ export default function ClientPanel() {
       <section className="section panelpad" style={{ paddingTop: 34 }}>
         <div className="wrap">
           {msg ? <div className="notice info">{msg}</div> : null}
-          <div className="tabs">
-            {TABS.map((t) => (
-              <button key={t} className={tab === t ? "tab active" : "tab"} onClick={() => setTab(t)}>
-                {t}{t === "Notifications" && unread ? ` (${unread})` : ""}
-              </button>
-            ))}
+          <div className="tabs premiumtabs" role="tablist" aria-label="Client panel sections">
+            {TABS.map((t) => {
+              const Icon = TAB_ICONS[t] || Coins;
+              return (
+                <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "tab active" : "tab"} onClick={() => setTab(t)}>
+                  <Icon size={16} aria-hidden />
+                  <span>{t}{t === "Notifications" && unread ? ` (${unread})` : ""}</span>
+                </button>
+              );
+            })}
           </div>
 
           {tab === "Overview" && (
@@ -451,23 +478,42 @@ export default function ClientPanel() {
               <div className="card" style={{ marginBottom: 20 }}>
                 <h3>List an active investment for transfer</h3>
                 <p className="muted">Another client can buy your position from balance. Ownership moves only after admin approval, and the sale amount is then credited to you.</p>
-                {active.length ? active.map((i) => (
-                  <div className="spread" key={i.id} style={{ padding: "12px 0", borderBottom: "1px solid var(--line)" }}>
-                    <span><b>{projectName(i.projectId)}</b><br /><span className="small muted">{fmtUsd(i.amountCents)} matures {fmtDate(i.maturityAt)}</span></span>
-                    <span className="row">
-                      <input style={{ width: 130 }} type="number" min="1" placeholder="Price USD"
-                        value={listPrice[i.id] || ""} onChange={(e) => setListPrice({ ...listPrice, [i.id]: e.target.value })} />
-                      <button className="btn small" onClick={() => run(() => api("exchangeList", { investmentId: i.id, priceCents: Math.round(Number(listPrice[i.id] || 0) * 100) }), "Your investment is listed on the Exchange.")}>List for transfer</button>
-                    </span>
+                {active.length ? (
+                  <div className="sellgrid">
+                    {active.map((i, idx) => {
+                      const proj = projectOf(i.projectId);
+                      const left = Math.max(0, Math.ceil((new Date(i.maturityAt).getTime() - nowTs) / 864e5));
+                      return (
+                        <div className="sellcard" key={i.id} style={{ animationDelay: `${Math.min(idx, 8) * 90}ms` }}>
+                          {proj?.image ? <div className="sellimgwrap"><img src={proj.image} alt={proj.name} /><span className="cppurchaseshine" aria-hidden /><span className="certbadge">Premium share</span></div> : null}
+                          <b>{projectName(i.projectId)}</b>
+                          <span className="small muted">{proj?.company || ""} {proj?.sector || ""}</span>
+                          <div className="sellfacts">
+                            <span><small>Purchased</small><b>{fmtUsd(i.amountCents)}</b></span>
+                            <span><small>Target payout</small><b>{fmtUsd(i.amountCents + i.expectedReturnCents)}</b></span>
+                            <span><small>Maturity</small><b>{fmtDate(i.maturityAt)}</b></span>
+                            <span><small>Days left</small><b>{left}</b></span>
+                          </div>
+                          <div className="row" style={{ marginTop: 12 }}>
+                            <input style={{ width: 130 }} type="number" min="1" placeholder="Price USD" aria-label="Sell price in USD"
+                              value={listPrice[i.id] || ""} onChange={(e) => setListPrice({ ...listPrice, [i.id]: e.target.value })} />
+                            <button className="btn small gold" disabled={!Number(listPrice[i.id])}
+                              onClick={() => { setSellErr(""); setSellSel({ inv: i, priceCents: Math.round(Number(listPrice[i.id] || 0) * 100) }); }}>
+                              Sell share
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                )) : <p className="muted">You need an active investment before you can list a transfer.</p>}
+                ) : <p className="muted">You need an active investment before you can list a transfer.</p>}
               </div>
               <h2 style={{ fontSize: 26 }}>Open Exchange listings</h2>
               <div className="grid grid3">
                 {(data.exchange || []).filter((e: Any) => e.status === "listed").map((e: Any) => {
                   const inv = investments.find((i) => i.id === e.investmentId);
                   return (
-                    <div className="card" key={e.id}>
+                    <div className="card sellcard listingcard" key={e.id}>
                       <h3>{inv ? projectName(inv.projectId) : "Investment transfer"}</h3>
                       <p className="muted">Transfer price <b>{fmtUsd(e.priceCents)}</b></p>
                       {e.sellerId === user.id
@@ -716,12 +762,42 @@ export default function ClientPanel() {
           </div>
         </div>
       ) : null}
+      {sellSel ? (
+        <div className="sheetback" role="dialog" aria-modal="true" aria-label="Confirm sell listing">
+          <div className="buysheet sellsheet">
+            <div className="eyebrow">Sell your share</div>
+            <h3>{projectName(sellSel.inv.projectId)}</h3>
+            <div className="buyconfirmbox">
+              <div className="spread"><span>Purchased amount</span><b>{fmtUsd(sellSel.inv.amountCents)}</b></div>
+              <div className="spread"><span>Target payout</span><b>{fmtUsd(sellSel.inv.amountCents + sellSel.inv.expectedReturnCents)}</b></div>
+              <div className="spread"><span>Term</span><b>{sellSel.inv.termMonths} {sellSel.inv.termMonths === 1 ? "month" : "months"}</b></div>
+              <div className="spread"><span>Maturity</span><b>{fmtDate(sellSel.inv.maturityAt)}</b></div>
+              <div className="spread"><span>Your sell price</span><b>{fmtUsd(sellSel.priceCents)}</b></div>
+            </div>
+            <p className="small muted" style={{ marginTop: 12 }}>Another client can buy your position from balance. Ownership moves only after team review, and the sale amount is then credited to your wallet.</p>
+            {sellErr ? <div className="notice bad">{sellErr}</div> : null}
+            <button className="btn gold buyconfirm" disabled={sellBusy} onClick={confirmSell}>
+              {sellBusy ? "Listing your share" : "Confirm sell listing"}
+            </button>
+            <button className="btn small light" style={{ marginTop: 10 }} onClick={() => setSellSel(null)}>Keep my share</button>
+          </div>
+        </div>
+      ) : null}
+      {sellSuccess ? (
+        <div className="sheetback" role="dialog" aria-modal="true" aria-label="Share listed for sell">
+          <div className="buysheet successsheet">
+            <div className="successring" aria-hidden>
+              <svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24" /><path d="M14 27l8 8 16-17" /></svg>
+              {[0,1,2,3,4,5,6,7].map((i) => <i key={i} className={`goldparticle gp${i}`} />)}
+            </div>
+            <h3>Share listed for sell</h3>
+            <p className="muted">{sellSuccess.name} is now listed at {fmtUsd(sellSuccess.priceCents)}. Status stays visible in your Exchange activity.</p>
+            <button className="btn gold buyconfirm" onClick={() => setSellSuccess(null)}>View Exchange</button>
+          </div>
+        </div>
+      ) : null}
       {toast ? <div className="smarttoast" role="status">{toast}</div> : null}
-<nav className="bottomnav" aria-label="Client panel">
-            {["Overview", "Invest", "Portfolio", "Wallet", "Referrals"].map((t) => (
-              <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}><span className="cpnavlabel">{t}</span><span className="cpnavdot" aria-hidden /></button>
-            ))}
-          </nav>
+
         </div>
       </section>
     </>

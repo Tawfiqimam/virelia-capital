@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { ArrowRight, BarChart3, BellRing, Landmark, RefreshCcw, ShieldCheck, Trophy, Users, Wallet } from "lucide-react";
-import { loadState } from "@/lib/store";
-import { publicView } from "@/lib/server";
-import { Change, CountUp, ProjectCard, Reveal, Spark } from "@/components/ui";
+import { currentUser, publicView } from "@/lib/server";
+import { Change, CountUp, LogoMark, ProjectCard, Reveal, Spark } from "@/components/ui";
 import { fmtUsd } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const pub = publicView(await loadState());
+  const { state, user } = await currentUser();
+  const pub = publicView(state);
   const s = pub.settings;
   const featured = pub.projects.filter((p) => p.featured && p.status === "open").slice(0, 3);
   const shown = featured.length ? featured : pub.projects.filter((p) => p.status === "open").slice(0, 3);
@@ -19,12 +19,13 @@ export default async function HomePage() {
       <section className="hero">
         <div className="wrap heroin">
           <div className="reveal">
+            <div className="brandrow"><LogoMark size={46} /><span>{s.logoText}</span></div>
             <div className="eyebrow">Global Investment Platform</div>
             <h1>{s.heroTitle}</h1>
             <p className="lead">{s.heroSub}</p>
             <div className="herobtns">
               <Link href="/projects" className="btn">Explore Share Projects <ArrowRight size={17} /></Link>
-              <Link href="/register" className="btn ghost">Open Client Account</Link>
+              {user ? <Link href="/app?tab=Invest" className="btn ghost">Buy Shares</Link> : <Link href="/register" className="btn ghost">Open Client Account</Link>}
             </div>
             <div className="herochips">
               <span><ShieldCheck size={15} /> Secure client panel</span>
@@ -96,7 +97,7 @@ export default async function HomePage() {
             <div className="card" style={{ marginTop: 28 }}>
               <h3>New projects are being prepared</h3>
               <p className="muted">Open a client account and you will see each new share project here as soon as our team publishes it.</p>
-              <Link href="/register" className="btn">Open Account</Link>
+              {user ? <Link href="/app" className="btn">Open My Panel</Link> : <Link href="/register" className="btn">Open Account</Link>}
             </div>
           )}
         </div>
@@ -162,7 +163,7 @@ export default async function HomePage() {
                   Ranking is calculated from active and settled investment on this platform. Clients choose whether their name or initials appear and any client can leave the public ranking from profile settings.
                 </p>
               </div>
-              <Link href="/register" className="btn">Join the ranking</Link>
+              {user ? <Link href="/app?tab=Invest" className="btn">Buy Shares</Link> : <Link href="/register" className="btn">Join the ranking</Link>}
             </div>
             {pub.topInvestors.length ? (
               <>
@@ -309,7 +310,7 @@ export default async function HomePage() {
               <h2>Ready to build your portfolio</h2>
               <p className="muted">Open your client account today and choose your first share project and term.</p>
             </div>
-            <Link href="/register" className="btn">Open Client Account <ArrowRight size={17} /></Link>
+            {user ? <Link href="/app?tab=Invest" className="btn">Buy Shares <ArrowRight size={17} /></Link> : <Link href="/register" className="btn">Open Client Account <ArrowRight size={17} /></Link>}
           </div>
         </div>
       </section>

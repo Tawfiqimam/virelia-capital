@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { loadState } from "@/lib/store";
-import { publicView } from "@/lib/server";
+import { currentUser, publicView } from "@/lib/server";
+import ProjectBuy from "@/components/ProjectBuy";
 import { AreaChart } from "@/components/ui";
 import { fmtDate, fmtUsd } from "@/lib/format";
 import AskBox from "./AskBox";
@@ -10,7 +10,11 @@ export const dynamic = "force-dynamic";
 
 export default async function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const pub = publicView(await loadState());
+  const { state, user } = await currentUser();
+  const pub = publicView(state);
+  const purchasedCents = user ? state.investments
+    .filter((i) => i.userId === user.id && i.projectId === id && i.status !== "cancelled")
+    .reduce((sum, i) => sum + i.amountCents, 0) : 0;
   const p = pub.projects.find((x) => x.id === id);
   if (!p) notFound();
   const updates = pub.updates.filter((u) => u.projectId === p.id);
@@ -76,16 +80,22 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
             <div style={{ marginTop: 20 }}><AskBox projectId={p.id} /></div>
           </div>
           <div style={{ position: "sticky", top: 120 }}>
-            <div className="card investinvite">
-              <span className="badge">Minimum {fmtUsd(p.minCents)}</span>
-              <h3 style={{ marginTop: 14 }}>Invest in {p.name}</h3>
-              <p className="muted">Open your account or sign in to choose your amount and term, then confirm your investment through secure checkout inside your client panel.</p>
-              <div className="row" style={{ marginTop: 16 }}>
-                <Link href="/register" className="btn gold">Open Account</Link>
-                <Link href="/login" className="btn ghost">Sign In</Link>
+            {user && user.role === "client" ? (
+              <ProjectBuy project={p} balanceCents={user.balanceCents} purchasedCents={purchasedCents}
+                gatewayConfigured={pub.settings.gatewayConfigured}
+                enableBep20={pub.settings.enableBep20} enableTrc20={pub.settings.enableTrc20} />
+            ) : (
+              <div className="card investinvite">
+                <span className="badge">Minimum {fmtUsd(p.minCents)}</span>
+                <h3 style={{ marginTop: 14 }}>Invest in {p.name}</h3>
+                <p className="muted">Open your account or sign in to choose your amount and term, then confirm your investment through secure checkout inside your client panel.</p>
+                <div className="row" style={{ marginTop: 16 }}>
+                  <Link href="/register" className="btn gold">Open Account</Link>
+                  <Link href="/login" className="btn ghost">Sign In</Link>
+                </div>
+                <p className="small muted" style={{ marginTop: 14 }}>Your balance, term countdown, settlement and commission records stay together in one premium panel.</p>
               </div>
-              <p className="small muted" style={{ marginTop: 14 }}>Your balance, term countdown, settlement and commission records stay together in one premium panel.</p>
-            </div>
+            )}
             <div className="card" style={{ marginTop: 18 }}>
               <h3>Before you invest</h3>
               <p className="muted small">Target return is an objective for the chosen term. It is not guaranteed and capital is at risk. Settlement at maturity requires team review. Read the risk disclosure for the full picture.</p>

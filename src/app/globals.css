@@ -672,3 +672,50 @@ td{border-color:var(--line)}
   .certcard,.certbadge{animation:none!important}
   .certcard:hover{transform:none}
 }
+
+/* Signed in header and premium top tabs */
+.headuser{display:inline-flex;align-items:center;gap:8px;padding:5px 12px 5px 5px;border-radius:999px;border:1px solid rgba(46,230,168,.45);background:linear-gradient(135deg,rgba(12,201,140,.22),rgba(212,175,55,.16));color:#fff;font-weight:800;font-size:13.5px;transition:.25s}
+.headuser:hover{transform:translateY(-1px);box-shadow:0 10px 26px rgba(12,201,140,.35)}
+.headavatar{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#0cc98c,#d4af37);color:#04160f;font-size:12px;font-weight:900}
+.headinvest{box-shadow:0 8px 22px rgba(12,201,140,.4)}
+.bottomnav{display:none !important}
+.panelpad{padding-bottom:56px !important}
+.premiumtabs{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;padding:6px;margin:0 0 22px;border-radius:999px;border:1px solid rgba(190,215,240,.22);background:linear-gradient(135deg,rgba(255,255,255,.09),rgba(255,255,255,.03));backdrop-filter:blur(14px);scrollbar-width:none;-webkit-overflow-scrolling:touch;box-shadow:0 16px 40px rgba(0,0,0,.28)}
+.premiumtabs::-webkit-scrollbar{display:none}
+.premiumtabs .tab{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:10px 16px;border:1px solid transparent;background:transparent;color:#cfe0ef;border-radius:999px;font-weight:800;transition:transform .25s,color .25s,background .25s,box-shadow .25s}
+.premiumtabs .tab:hover{color:#fff;transform:translateY(-1px)}
+.premiumtabs .tab.active{background:linear-gradient(135deg,#0cc98c,#07875f 60%,#d4af37 135%);color:#fff;box-shadow:0 10px 26px rgba(12,201,140,.45);animation:tabpop .35s ease}
+@keyframes tabpop{0%{transform:scale(.92)}60%{transform:scale(1.05)}100%{transform:scale(1)}}
+.buyconfirmbox{margin-top:14px;padding:16px;border-radius:16px;border:1px solid rgba(212,175,55,.4);background:rgba(255,255,255,.05);display:grid;gap:8px}
+.buyconfirm{width:100%;margin-top:12px}
+.buysuccesscard{text-align:left}
+.termtabs{flex-wrap:wrap}
+@media(max-width:600px){.headusername{display:none}.headuser{padding:5px}.premiumtabs{border-radius:22px}.premiumtabs .tab{padding:10px 13px;font-size:13.5px}}
+@media(prefers-reduced-motion:reduce){.premiumtabs .tab.active{animation:none}.headuser{transition:none}}
+
+/* Premium 3D buy and sell */
+.sheetback{perspective:1200px}
+.buysheet{transform-origin:50% 100%;animation:sheet3d .5s cubic-bezier(.2,.9,.25,1.12) both}
+@keyframes sheet3d{0%{opacity:0;transform:translateY(46px) rotateX(14deg) scale(.94)}60%{opacity:1;transform:translateY(-6px) rotateX(-3deg) scale(1.01)}100%{opacity:1;transform:translateY(0) rotateX(0) scale(1)}}
+.sellgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px;margin-top:16px}
+.sellcard{position:relative;border-radius:20px;padding:16px;background:linear-gradient(160deg,rgba(255,255,255,.09),rgba(255,255,255,.03));border:1px solid rgba(212,175,55,.4);box-shadow:0 20px 44px rgba(0,0,0,.35);transform-style:preserve-3d;transition:transform .35s,box-shadow .35s;animation:certin .6s ease both}
+.sellcard:hover{transform:translateY(-6px) rotateX(4deg) rotateY(-4deg);box-shadow:0 30px 60px rgba(0,0,0,.5),0 0 0 1px rgba(46,230,168,.35)}
+.sellimgwrap{position:relative;overflow:hidden;border-radius:14px;margin-bottom:12px}
+.sellimgwrap img{width:100%;height:110px;object-fit:cover;display:block;transform:scale(1.04);transition:transform .5s}
+.sellcard:hover .sellimgwrap img{transform:scale(1.12)}
+.sellfacts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.sellfacts span{display:grid;gap:2px;padding:9px 11px;border-radius:12px;background:rgba(255,255,255,.05)}
+.sellfacts small{color:#a9bfd4;font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+@keyframes certin{0%{opacity:0;transform:translateY(26px) rotateX(12deg)}100%{opacity:1;transform:translateY(0) rotateX(0)}}
+.certcard{animation:certin .65s ease both}
+@media(max-width:600px){.sellgrid{grid-template-columns:1fr 1fr;gap:10px}.sellcard{padding:11px}.sellimgwrap img{height:72px}.sellfacts{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.buysheet,.sellcard,.certcard{animation:none}.sellcard{transition:none}.sellcard:hover{transform:none}}
+.installbanner{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:80;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:20px;background:linear-gradient(150deg,rgba(18,35,61,.97),rgba(8,20,38,.97));border:1px solid rgba(212,175,55,.5);box-shadow:0 24px 54px rgba(0,0,0,.55);animation:sheet3d .45s ease both;max-width:520px;margin:0 auto}
+.installbanner img{border-radius:12px;flex:0 0 auto}
+.installtext{display:grid;gap:2px;flex:1;color:#fff;font-size:13.5px}
+.installtext span{color:#c3d5e8}
+.installclose{border:0;background:transparent;color:#c3d5e8;cursor:pointer;padding:8px}
+@media(prefers-reduced-motion:reduce){.installbanner{animation:none}}
+.brandrow{display:flex;align-items:center;gap:12px;font-weight:900;font-size:19px;letter-spacing:.01em;color:#fff;margin-bottom:14px}
+.brandrow.dark{color:inherit}
+.logomark{background:linear-gradient(150deg,#0a2140,#061224);border-radius:50%}

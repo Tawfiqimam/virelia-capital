@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { api, AreaChart, BarChart, fmtDate, fmtUsd } from "@/components/ui";
+import { api, AreaChart, BarChart, fmtDate, fmtUsd, LogoMark } from "@/components/ui";
 
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const TABS = ["Overview", "Projects", "Stocks", "Users", "Investments", "Payments", "Withdrawals", "Exchange", "Referrals", "Support", "Content", "Settings", "Audit Log"];
@@ -37,6 +37,7 @@ export default function AdminPanel() {
       <section className="section"><div className="wrap">
         <div className="card authbox">
           <div className="kicker">Admin Panel</div>
+          <div className="brandrow dark"><LogoMark size={42} /><span>Virelia Capital</span></div>
           <h2 style={{ fontSize: 30 }}>{setup ? "Create the owner account" : "Admin sign in"}</h2>
           <p className="muted">
             {setup
@@ -66,6 +67,7 @@ export default function AdminPanel() {
       <section className="panelhead">
         <div className="wrap spread">
           <div>
+            <div className="brandrow"><LogoMark size={42} /><span>{data.settings.logoText}</span></div>
             <div className="eyebrow">Admin Panel</div>
             <h1 style={{ fontSize: "clamp(28px,4vw,42px)", marginBottom: 6 }}>{data.settings.siteName} control centre</h1>
             <p className="muted">Signed in as {data.me.email}. Storage connected through {data.storage}. Payment gateway {data.settings.oxapayKeySet ? "configured" : "not configured yet"}.</p>

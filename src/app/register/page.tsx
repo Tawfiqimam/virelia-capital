@@ -132,5 +132,8 @@ function RegisterForm() {
   );
 }
 export default function RegisterPage() {
+  useEffect(() => {
+    fetch("/api/state?scope=client").then((res) => { if (res.ok) window.location.href = "/app"; }).catch(() => {});
+  }, []);
   return <Suspense><RegisterForm /></Suspense>;
 }

@@ -18,9 +18,11 @@ export async function api(action: string, payload: Record<string, unknown> = {})
 export function LogoMark({ size = 40 }: { size?: number }) {
   return (
     <span className="logomark" style={{ width: size, height: size }} aria-hidden>
-      <svg width={size * 0.62} height={size * 0.62} viewBox="0 0 24 24" fill="none">
-        <path d="M3 4 L12 20 L21 4" stroke="#e7c877" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="M7.5 4 L12 13 L16.5 4" stroke="#25d69a" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
+        <circle cx="24" cy="24" r="21.5" stroke="#d4af37" strokeWidth="1.6" />
+        <path d="M35.5 15.5 A13.5 13.5 0 1 0 35.5 32.5" stroke="#12c98c" strokeWidth="4.4" strokeLinecap="round" />
+        <path d="M15 13 L23.5 35 L32 13" stroke="#e7c877" strokeWidth="4.6" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="38.5" cy="24" r="2" fill="#d4af37" />
       </svg>
     </span>
   );

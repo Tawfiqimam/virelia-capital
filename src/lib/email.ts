@@ -27,7 +27,10 @@ export async function sendEmail(
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${config.key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: config.from, to: [input.to], subject: input.subject, text: input.text }),
+    body: JSON.stringify({
+      from: config.from, to: [input.to], subject: input.subject, text: input.text,
+      html: brandedHtml(state.settings.siteName, input.text),
+    }),
   });
   if (!res.ok) {
     throw new Error("The email could not be sent. Please check the email settings in the admin panel and try again.");
@@ -45,4 +48,16 @@ export function otpEmail(siteName: string, code: string, purpose: "register" | "
       `The ${siteName} team`,
     ].join("\n\n"),
   };
+}
+
+function brandedHtml(siteName: string, text: string): string {
+  const base = (process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/$/, "");
+  const logo = base ? `<img src="${base}/images/icon-192.png" width="56" height="56" alt="${siteName}" style="border-radius:14px;display:block" />` : "";
+  const body = text.split("\n\n").map((part) => `<p style="margin:0 0 16px;line-height:1.6">${part.replace(/</g, "&lt;")}</p>`).join("");
+  return `<div style="background:#061224;padding:32px 16px;font-family:Arial,sans-serif;color:#e8f0f8">
+    <div style="max-width:560px;margin:0 auto;background:#0b1c33;border:1px solid rgba(212,175,55,.45);border-radius:20px;padding:28px">
+      <div style="display:flex;align-items:center;gap:14px;margin-bottom:22px">${logo}<span style="font-size:22px;font-weight:800;color:#ffffff">${siteName}</span></div>
+      ${body}
+    </div>
+  </div>`;
 }

@@ -8,6 +8,10 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
   const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const rows = [
+    [state.settings.siteName + " account statement"],
+    ["Client", user.name, user.email],
+    ["Generated", new Date().toISOString()],
+    [],
     ["date", "type", "description", "amount_usd", "balance_after_usd"],
     ...state.ledger.filter((l) => l.userId === user.id).map((l) => [
       l.createdAt, l.type, l.note, (l.amountCents / 100).toFixed(2), (l.balanceAfterCents / 100).toFixed(2),

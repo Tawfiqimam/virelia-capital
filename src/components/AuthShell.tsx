@@ -1,6 +1,7 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import { Eye, EyeOff, ShieldCheck, TrendingUp, Wallet } from "lucide-react";
+import { LogoMark } from "@/components/ui";
 
 export function AuthShell({ title, intro, children, footer }: {
   title: string; intro: string; children: ReactNode; footer: ReactNode;
@@ -24,6 +25,7 @@ export function AuthShell({ title, intro, children, footer }: {
           <span className="floatsub">Double check before withdrawal</span>
         </div>
         <div className="authvisualin">
+          <div className="brandrow"><LogoMark size={44} /><span>Virelia Capital</span></div>
           <div className="eyebrow">Global Investment Platform</div>
           <h1>Share projects, clear terms, one premium panel.</h1>
           <p>Invest from $1,000 for 1 month to 6 months. Confirm your investment through secure checkout and track every transfer, settlement and commission in real time.</p>
@@ -39,6 +41,7 @@ export function AuthShell({ title, intro, children, footer }: {
       </div>
       <div className="authformside">
         <div className="authcard">
+          <div className="brandrow dark"><LogoMark size={38} /><span>Virelia Capital</span></div>
           <div className="kicker">Client Account</div>
           <h2 style={{ fontSize: 32 }}>{title}</h2>
           <p className="muted">{intro}</p>

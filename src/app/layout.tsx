@@ -1,19 +1,29 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import "./globals.css";
 import { loadState } from "@/lib/store";
-import { publicView } from "@/lib/server";
+import { currentUser, publicView } from "@/lib/server";
+import { ADMIN_PATH } from "@/lib/adminPath";
 import { Change, LogoMark } from "@/components/ui";
 import { fmtUsd } from "@/lib/format";
 import { configuredSiteUrl } from "@/lib/site";
+import InstallApp from "@/components/InstallApp";
 
 export const dynamic = "force-dynamic";
+
+export const viewport: Viewport = { themeColor: "#061224" };
 
 export async function generateMetadata(): Promise<Metadata> {
   const pub = publicView(await loadState());
   const base = configuredSiteUrl();
   return {
     title: pub.settings.siteName,
+    manifest: "/manifest.webmanifest",
+    appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "Virelia" },
+    icons: {
+      icon: [{ url: "/images/icon-192.png", sizes: "192x192", type: "image/png" }, { url: "/images/icon-512.png", sizes: "512x512", type: "image/png" }],
+      apple: [{ url: "/images/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+    },
     description: pub.settings.tagline,
     ...(base ? {
       metadataBase: new URL(base),
@@ -23,7 +33,7 @@ export async function generateMetadata(): Promise<Metadata> {
         description: pub.settings.tagline,
         url: base,
         siteName: pub.settings.siteName,
-        images: [{ url: pub.settings.heroImage }],
+        images: [{ url: "/images/og-virelia.png", width: 1200, height: 630 }],
         type: "website" as const,
       },
     } : {}),
@@ -31,7 +41,10 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const pub = publicView(await loadState());
+  const { state, user } = await currentUser();
+  const pub = publicView(state);
+  const initials = user ? user.name.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase() : "";
+  const panelHref = user && user.role === "admin" ? ADMIN_PATH : "/app";
   const s = pub.settings;
   const ticker = [...pub.stocks, ...pub.stocks];
   return (
@@ -52,8 +65,20 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <Link href="/faq">FAQ</Link>
             </nav>
             <div className="headbtns">
-              <Link href="/login" className="btn ghost small">Sign In</Link>
-              <Link href="/register" className="btn small">Open Account</Link>
+              {user ? (
+                <>
+                  <Link href="/app?tab=Invest" className="btn small headinvest">Invest</Link>
+                  <Link href={panelHref} className="headuser" aria-label="Open your panel">
+                    <span className="headavatar" aria-hidden>{initials}</span>
+                    <span className="headusername">{user.name.split(" ")[0]}</span>
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <Link href="/login" className="btn ghost small">Sign In</Link>
+                  <Link href="/register" className="btn small">Open Account</Link>
+                </>
+              )}
             </div>
           </div>
         </header>
@@ -69,6 +94,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </div>
         ) : null}
         <main>{children}</main>
+        <InstallApp />
         <footer className="footer">
           <div className="wrap">
             <div className="footgrid">
@@ -91,9 +117,19 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               </div>
               <div>
                 <h3 style={{ color: "#fff" }}>Account</h3>
-                <p><Link href="/register">Open Account</Link></p>
-                <p><Link href="/login">Client Sign In</Link></p>
-                <p><Link href="/app">Client Panel</Link></p>
+                {user ? (
+                  <>
+                    <p><Link href={panelHref}>My Panel</Link></p>
+                    <p><Link href="/app?tab=Invest">Buy Shares</Link></p>
+                    <p><Link href="/app?tab=Portfolio">My Purchased Shares</Link></p>
+                  </>
+                ) : (
+                  <>
+                    <p><Link href="/register">Open Account</Link></p>
+                    <p><Link href="/login">Client Sign In</Link></p>
+                    <p><Link href="/app">Client Panel</Link></p>
+                  </>
+                )}
                 
               </div>
               <div>

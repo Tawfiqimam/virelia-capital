@@ -1,10 +1,13 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/components/ui";
 import { AuthShell, PasswordField } from "@/components/AuthShell";
 
 export default function LoginPage() {
+  useEffect(() => {
+    fetch("/api/state?scope=client").then((res) => { if (res.ok) window.location.href = "/app"; }).catch(() => {});
+  }, []);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [msg, setMsg] = useState("");
