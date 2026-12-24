@@ -7,7 +7,7 @@ import { emailConfig, otpEmail, sendEmail, EMAIL_PAUSED_MESSAGE } from "@/lib/em
 import { createOxapayInvoice, createOxapayWhiteLabel, fetchOxapayStatus } from "@/lib/oxapay";
 import {
   addMonths, applyPaidPayment, audit, createWithdrawal, credit, findReferrer, fmtUsd,
-  issueEmailCode, notify, reverseCommissions, verifyEmailCode,
+  emailVerificationRequired, issueEmailCode, notify, reverseCommissions, verifyEmailCode,
   projectRaisedCents, runAutoInvest, startInvestment, uid, nowIso,
   TERMS, type Payment, type Project, type State, type Stock, type TermMonths, type User,
 } from "@/lib/core";
@@ -119,6 +119,9 @@ export async function POST(req: Request) {
       if (!state.settings.registrationEnabled) {
         return err("New account registration is currently switched off. Please contact support.", 403);
       }
+      if (!emailVerificationRequired(state)) {
+        return err("Email verification is switched off. Please create your account directly.", 400);
+      }
       if (!emailConfig(state).configured) return err(EMAIL_PAUSED_MESSAGE, 503);
       const email = str(body.email, 120).toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err("Please enter a valid email address.");
@@ -163,6 +166,9 @@ export async function POST(req: Request) {
     }
     if (action === "registerVerify") {
       if (rateLimited(`auth:${ip}`, 30, 3600e3)) return err("Too many attempts. Please wait and try again.", 429);
+      if (!emailVerificationRequired(state)) {
+        return err("Email verification is switched off. Please create your account directly.", 400);
+      }
       const email = str(body.email, 120).toLowerCase();
       const code = str(body.code, 10).replace(/\s/g, "");
       if (!/^\d{6}$/.test(code)) return err("Please enter the 6 digit code from your email.");
@@ -188,9 +194,40 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, role: "client" });
     }
     if (action === "register") {
-      return err(emailConfig(state).configured
-        ? "Please verify the code sent to your email to complete account opening."
-        : EMAIL_PAUSED_MESSAGE, 400);
+      if (rateLimited(`auth:${ip}`, 20, 3600e3)) return err("Too many attempts. Please wait and try again.", 429);
+      if (emailVerificationRequired(state)) {
+        return err(emailConfig(state).configured
+          ? "Please verify the code sent to your email to complete account opening."
+          : EMAIL_PAUSED_MESSAGE, 400);
+      }
+      if (!state.settings.registrationEnabled) {
+        return err("New account registration is currently switched off. Please contact support.", 403);
+      }
+      const name = str(body.name, 80);
+      const email = str(body.email, 120).toLowerCase();
+      const password = str(body.password, 200);
+      if (name.length < 2) return err("Please enter your full name.");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err("Please enter a valid email address.");
+      if (!strongPassword(password)) return err("Password must be at least 10 characters and include letters and numbers.");
+      const refInput = str(body.referralCode, 300);
+      const referrer = refInput ? findReferrer(state, refInput) : undefined;
+      if (refInput && !referrer) return err("The referral code was not found. Please check the code or leave it empty.");
+      const created = await updateState((s): { id?: string; error?: string } => {
+        if (emailVerificationRequired(s)) return { error: "Please verify the code sent to your email to complete account opening." };
+        if (!s.settings.registrationEnabled) return { error: "New account registration is currently switched off. Please contact support." };
+        if (s.users.some((u) => u.email === email)) return { error: "An account with this email already exists." };
+        const freshReferrer = referrer
+          ? s.users.find((u) => u.id === referrer.id && !u.blocked) : undefined;
+        const u = makeUser(name, email, password, "client", freshReferrer?.id || "");
+        ensureUniqueReferralCode(s, u);
+        s.users.unshift(u);
+        audit(s, email, "client_register", "Client account opened with email verification switched off.");
+        notify(s, u.id, "Welcome", `Your ${s.settings.siteName} client account is ready. Enable authenticator protection in the Security tab to secure your account and unlock withdrawals.`);
+        return { id: u.id };
+      });
+      if (created.error || !created.id) return err(created.error || "Account could not be created.", 400);
+      await startSession(created.id);
+      return NextResponse.json({ ok: true, role: "client" });
     }
     if (action === "adminSetup") {
       if (rateLimited(`auth:${ip}`, 20, 3600e3)) return err("Too many attempts. Please wait and try again.", 429);
@@ -398,6 +435,9 @@ export async function POST(req: Request) {
       if (!user.totpEnabled) {
         return err("Enable authenticator protection in the Security tab before requesting a withdrawal.", 403);
       }
+      if (!emailVerificationRequired(state)) {
+        return err("Email verification is switched off. Your authenticator code is enough for withdrawal.", 400);
+      }
       if (!emailConfig(state).configured) {
         return err("Withdrawal email verification is not configured yet. Please contact support.", 503);
       }
@@ -447,20 +487,25 @@ export async function POST(req: Request) {
           audit(s, me.email, "withdrawal_verification_failed", "Withdrawal refused because the authenticator code was incorrect. No withdrawal was created.");
           return { error: "The authenticator code is incorrect. No withdrawal was created." };
         }
-        if (!/^\d{6}$/.test(emailCode)) {
-          audit(s, me.email, "withdrawal_verification_failed", "Withdrawal refused because the email code was missing. No withdrawal was created.");
-          return { error: "Please enter the 6 digit code sent to your email. No withdrawal was created." };
+        const emailRequired = emailVerificationRequired(s);
+        if (emailRequired) {
+          if (!/^\d{6}$/.test(emailCode)) {
+            audit(s, me.email, "withdrawal_verification_failed", "Withdrawal refused because the email code was missing. No withdrawal was created.");
+            return { error: "Please enter the 6 digit code sent to your email. No withdrawal was created." };
+          }
+          const check = verifyEmailCode(s, { purpose: "withdraw", email: me.email, userId: me.id,
+            codeHash: hashOtp(emailCode, "withdraw", me.id) });
+          if (!check.ok) {
+            audit(s, me.email, "withdrawal_verification_failed", "Withdrawal refused because the email code was incorrect or expired. No withdrawal was created.");
+            return { error: `${check.error} No withdrawal was created.` };
+          }
+          s.emailCodes = s.emailCodes.filter((c) => c.id !== check.record.id);
         }
-        const check = verifyEmailCode(s, { purpose: "withdraw", email: me.email, userId: me.id,
-          codeHash: hashOtp(emailCode, "withdraw", me.id) });
-        if (!check.ok) {
-          audit(s, me.email, "withdrawal_verification_failed", "Withdrawal refused because the email code was incorrect or expired. No withdrawal was created.");
-          return { error: `${check.error} No withdrawal was created.` };
-        }
-        s.emailCodes = s.emailCodes.filter((c) => c.id !== check.record.id);
         const w = createWithdrawal(s, me, { amountCents, network, walletAddress,
-          authenticatorOk: true, emailCodeOk: true });
-        audit(s, me.email, "withdrawal_verified", `Withdrawal ${w.id} passed authenticator and email verification and is waiting for admin approval.`);
+          authenticatorOk: true, emailCodeOk: emailRequired });
+        audit(s, me.email, "withdrawal_verified", emailRequired
+          ? `Withdrawal ${w.id} passed authenticator and email verification and is waiting for admin approval.`
+          : `Withdrawal ${w.id} passed authenticator verification with email verification switched off and is waiting for admin approval.`);
         return { withdrawalId: w.id };
       });
       if (result.error) return err(result.error, 401);
@@ -977,6 +1022,7 @@ export async function POST(req: Request) {
             throw new Error("Please enter a valid sender email address.");
           }
           st.emailFrom = emailFrom;
+          st.emailVerificationEnabled = Boolean(body.emailVerificationEnabled);
           const resendKey = str(body.resendKey, 300);
           if (resendKey) { st.resendKeyEnc = encryptSecret(resendKey); log("resend_key_set", "Email sending key updated in admin settings."); }
           if (body.clearResendKey) { st.resendKeyEnc = ""; log("resend_key_clear", "Email sending key removed."); }
@@ -984,7 +1030,7 @@ export async function POST(req: Request) {
           if (key) { st.oxapayKeyEnc = encryptSecret(key); log("oxapay_key_set", "Merchant API key updated in admin settings."); }
           if (body.clearOxapayKey) { st.oxapayKeyEnc = ""; log("oxapay_key_clear", "Merchant API key removed."); }
           log("settings_save", st.siteName);
-          return { gatewayConfigured: Boolean(st.oxapayKeyEnc), emailConfigured: Boolean(st.resendKeyEnc && st.emailFrom) };
+          return { gatewayConfigured: Boolean(st.oxapayKeyEnc), emailConfigured: Boolean(st.resendKeyEnc && st.emailFrom), emailVerificationEnabled: st.emailVerificationEnabled };
         }
         default:
           throw new Error("Unknown action.");

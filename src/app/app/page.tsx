@@ -396,7 +396,7 @@ export default function ClientPanel() {
                 </div>
                 <div className="card">
                   <h3>Request withdrawal</h3>
-                  <p className="muted">Minimum {fmtUsd(pub.settings.minWithdrawCents)}. Fee {pub.settings.withdrawFeePct}%. For your security, every withdrawal needs your authenticator code and a code sent to your email. The admin approves and pays manually, then records the transaction reference.</p>
+                  <p className="muted">Minimum {fmtUsd(pub.settings.minWithdrawCents)}. Fee {pub.settings.withdrawFeePct}%. {pub.settings.emailVerificationEnabled ? "For your security, every withdrawal needs your authenticator code and a code sent to your email." : "For your security, every withdrawal needs your authenticator code."} The admin approves and pays manually, then records the transaction reference.</p>
                   {!user.totpEnabled ? (
                     <div className="notice info">
                       Authenticator protection is not enabled on your account, so withdrawals are locked.
@@ -405,7 +405,7 @@ export default function ClientPanel() {
                       </div>
                     </div>
                   ) : null}
-                  {pub.settings.emailConfigured === false ? (
+                  {pub.settings.emailVerificationEnabled && pub.settings.emailConfigured === false ? (
                     <div className="notice info">Withdrawal email verification is not configured yet. Please contact support.</div>
                   ) : null}
                   <div className="field"><label>Amount in USD</label><input type="number" min="1" value={withdraw} onChange={(e) => setWithdraw(e.target.value)} /></div>
@@ -420,11 +420,14 @@ export default function ClientPanel() {
                     <div className="field"><label>Authenticator code</label>
                       <input inputMode="numeric" autoComplete="one-time-code" value={withdrawTotp}
                         onChange={(e) => setWithdrawTotp(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6 digit code" /></div>
-                    <div className="field"><label>Email code</label>
-                      <input inputMode="numeric" autoComplete="one-time-code" value={withdrawEmailCode}
-                        onChange={(e) => setWithdrawEmailCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6 digit code" /></div>
+                    {pub.settings.emailVerificationEnabled ? (
+                      <div className="field"><label>Email code</label>
+                        <input inputMode="numeric" autoComplete="one-time-code" value={withdrawEmailCode}
+                          onChange={(e) => setWithdrawEmailCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6 digit code" /></div>
+                    ) : null}
                   </div>
                   <div className="row">
+                    {pub.settings.emailVerificationEnabled ? (
                     <button className="btn light" disabled={!user.totpEnabled || withdrawCooldown > 0 || pub.settings.emailConfigured === false}
                       onClick={async () => {
                         try {
@@ -435,6 +438,7 @@ export default function ClientPanel() {
                       }}>
                       {withdrawCooldown > 0 ? `Resend email code in ${withdrawCooldown} seconds` : "Email me a withdrawal code"}
                     </button>
+                    ) : null}
                     <button className="btn" disabled={!user.totpEnabled}
                       onClick={() => run(async () => {
                         await api("withdrawRequest", {

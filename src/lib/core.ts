@@ -11,7 +11,7 @@ export interface Settings {
   minDepositCents: number; minWithdrawCents: number; minInvestmentCents: number; withdrawFeePct: number;
   maintenance: boolean; requireKycWithdraw: boolean;
   oxapayKeyEnc: string; oxapaySandbox: boolean;
-  resendKeyEnc: string; emailFrom: string;
+  resendKeyEnc: string; emailFrom: string; emailVerificationEnabled: boolean;
   checkoutMode: "qr" | "hosted"; enableBep20: boolean; enableTrc20: boolean; paymentLifetimeMinutes: number;
   referralEnabled: boolean; referralRates: number[]; referralMinInvestmentCents: number;
   clubTiers: { name: string; minInvestedCents: number }[];
@@ -351,7 +351,7 @@ export function seedState(): State {
       supportEmail: "support@vireliacapital.com",
       minDepositCents: 100000, minWithdrawCents: 10000, minInvestmentCents: 100000, withdrawFeePct: 1,
       maintenance: false, requireKycWithdraw: false,
-      oxapayKeyEnc: "", oxapaySandbox: true, resendKeyEnc: "", emailFrom: "", checkoutMode: "qr", enableBep20: true, enableTrc20: true, paymentLifetimeMinutes: 60,
+      oxapayKeyEnc: "", oxapaySandbox: true, resendKeyEnc: "", emailFrom: "", emailVerificationEnabled: false, checkoutMode: "qr", enableBep20: true, enableTrc20: true, paymentLifetimeMinutes: 60,
       referralEnabled: true, referralRates: [5, 3, 2], referralMinInvestmentCents: 100000,
       clubTiers: [
         { name: "Member", minInvestedCents: 0 },
@@ -361,7 +361,7 @@ export function seedState(): State {
       ],
       aboutText: "We connect clients with share projects across real estate, healthcare, hospitality and selected global sectors. Every project publishes its company, country, risk level and target return for each term before capital is committed, and every payment, investment and settlement is recorded inside the client panel.",
       howSteps: [
-        { title: "Open your account", text: "Register with a code sent to your email, then enable authenticator protection inside your secure client panel." },
+        { title: "Open your account", text: "Register in minutes, then enable authenticator protection inside your secure client panel." },
         { title: "Choose project and term", text: "Compare sector, country, risk and target return. Terms run from 1 month to 6 months and investment starts from $1,000." },
         { title: "Pay with USDT", text: "Pay with USDT on BEP20 or TRC20 through the secure OxaPay checkout inside this site. Your investment starts the moment payment is confirmed." },
         { title: "Settle and withdraw", text: "At maturity the admin approves settlement to your balance and you request withdrawal to your wallet." },
@@ -413,13 +413,13 @@ export function seedState(): State {
     investments: [], payments: [], ledger: [], withdrawals: [], exchange: [], commissions: [], tickets: [], spotlights: [], partners: [], loginHistory: [],
     notifications: [], updates: [], questions: [], announcements: [],
     faqs: [
-      { id: "faq_1", q: "How do I start investing?", a: "Create a client account with the verification code sent to your email, choose a share project, pick a term from 1 month to 6 months, then pay with OxaPay or invest from your balance. Your investment starts automatically once payment is confirmed." },
+      { id: "faq_1", q: "How do I start investing?", a: "Create a client account, choose a share project, pick a term from 1 month to 6 months, then pay with OxaPay or invest from your balance. Your investment starts automatically once payment is confirmed." },
       { id: "faq_2", q: "Are returns guaranteed?", a: "No. Every project shows a target return set by the admin. Target returns are not guaranteed and investing involves risk, including possible loss of capital." },
       { id: "faq_3", q: "When do I receive my money back?", a: "At the end of your chosen term your investment enters the settlement queue. After admin approval, principal plus any approved return is credited to your balance, and you can request a withdrawal." },
       { id: "faq_4", q: "What are the market prices on this site?", a: "The stock market section is a professional watchlist. Prices are reference prices maintained by the admin and may differ from the live exchange price at the moment you view them. Listing a company does not imply any affiliation with that company." },
       { id: "faq_5", q: "How does the referral commission work?", a: "Every client receives a referral link and code. When a referred client investment is paid and activated, commission is credited to the direct referrer and to the next two upline levels at the rates published in the client panel. Commission appears in the ledger and in the team page." },
       { id: "faq_6", q: "What is the minimum investment?", a: "Share projects start from 1000 dollars unless the admin sets a different minimum on a project page. The project page always shows the exact minimum before you pay." },
-      { id: "faq_7", q: "How do withdrawals work?", a: "Submit a withdrawal request from your wallet with your crypto wallet address, your authenticator code and a code sent to your email. The admin reviews, approves and pays it manually, then records the transaction reference in your panel." },
+      { id: "faq_7", q: "How do withdrawals work?", a: "Submit a withdrawal request from your wallet with your crypto wallet address and your authenticator code. When email verification is switched on, a code sent to your email is also required. The admin reviews, approves and pays it manually, then records the transaction reference in your panel." },
     ],
     audit: [],
   };
@@ -456,6 +456,7 @@ export function normalizeState(raw: unknown): State {
   }
   if (s.settings.resendKeyEnc === undefined) s.settings.resendKeyEnc = "";
   if (s.settings.emailFrom === undefined) s.settings.emailFrom = "";
+  if (s.settings.emailVerificationEnabled === undefined) s.settings.emailVerificationEnabled = false;
   const cutoff = Date.now() - 864e5;
   s.emailCodes = s.emailCodes.filter((c) => !c.usedAt && new Date(c.expiresAt).getTime() > cutoff);
   const seedSettings = seedState().settings;
@@ -596,9 +597,15 @@ export function verifyEmailCode(
   return { ok: true, record };
 }
 
+export function emailVerificationRequired(state: State): boolean {
+  return state.settings.emailVerificationEnabled === true;
+}
+
 /**
- * Create a withdrawal only after both security checks pass. Nothing is held
- * and no record is created when either check fails.
+ * Create a withdrawal only after the required security checks pass. The
+ * authenticator code is always required. The email code is required only
+ * while email verification is switched on. Nothing is held and no record
+ * is created when a required check fails.
  */
 export function createWithdrawal(
   state: State, user: User,
@@ -607,7 +614,7 @@ export function createWithdrawal(
 ): Withdrawal {
   if (!user.totpEnabled) throw new Error("Enable authenticator protection in the Security tab before requesting a withdrawal.");
   if (!input.authenticatorOk) throw new Error("The authenticator code is incorrect. No withdrawal was created.");
-  if (!input.emailCodeOk) throw new Error("The email code is incorrect or expired. No withdrawal was created.");
+  if (emailVerificationRequired(state) && !input.emailCodeOk) throw new Error("The email code is incorrect or expired. No withdrawal was created.");
   if (input.amountCents < state.settings.minWithdrawCents) {
     throw new Error(`Minimum withdrawal is ${fmtUsd(state.settings.minWithdrawCents)}.`);
   }

@@ -79,8 +79,8 @@ export default function AdminPanel() {
           {!data.settings.oxapayKeySet ? (
             <div className="notice info">Add your OxaPay merchant API key in the Settings tab to complete payment integration. Clients can then deposit and invest through OxaPay invoices.</div>
           ) : null}
-          {!data.settings.emailConfigured ? (
-            <div className="notice info">Email verification is not configured yet. Add the Resend API key and sender email address in the Settings tab. Account opening stays paused until email is configured.</div>
+          {data.settings.emailVerificationEnabled && !data.settings.emailConfigured ? (
+            <div className="notice info">Email verification is switched on but not configured yet. Add the Resend API key and sender email address in the Settings tab. Account opening stays paused until email is configured.</div>
           ) : null}
           <div className="adminlayout">
           <aside className="adminside">
@@ -756,6 +756,7 @@ function SettingsAdmin({ data, run }: Any) {
     checkoutMode: s.checkoutMode || "qr", enableBep20: s.enableBep20 !== false,
     enableTrc20: s.enableTrc20 !== false, paymentLifetime: s.paymentLifetimeMinutes || 60,
     oxapayKey: "", emailFrom: s.emailFrom || "", resendKey: "",
+    emailVerificationEnabled: s.emailVerificationEnabled === true,
     clubTiers: (s.clubTiers || []).map((t: Any) => ({ name: t.name, min: dollars(t.minInvestedCents) })),
     aboutText: s.aboutText || "", footerText: s.footerText || "",
     howSteps: s.howSteps || [], socialLinks: s.socialLinks || {},
@@ -836,12 +837,25 @@ function SettingsAdmin({ data, run }: Any) {
             Paste your Resend API key and sender email address here. The key is encrypted on the server and never shown in full again.
             {s.resendKeySet ? ` Current key ${s.resendKeyMasked}.` : " No key is saved yet."}
           </p>
-          <p>
+          <p className="row">
+            <span className={form.emailVerificationEnabled ? "badge" : "badge navyb"}>
+              {form.emailVerificationEnabled ? "Email verification is on" : "Email verification is off"}
+            </span>
             <span className={s.emailConfigured ? "badge" : "badge redb"}>
-              {s.emailConfigured ? "Email verification configured" : "Email verification not configured"}
+              {s.emailConfigured ? "Email sending configured" : "Email sending not configured"}
             </span>
           </p>
-          {!s.emailConfigured ? (
+          <label style={{ display: "flex", gap: 10, fontWeight: 700, alignItems: "center", margin: "14px 0" }}>
+            <input type="checkbox" role="switch" style={{ width: "auto" }} checked={form.emailVerificationEnabled}
+              onChange={(e) => set("emailVerificationEnabled", e.target.checked)} />
+            <span>Require email verification code</span>
+          </label>
+          <p className="small muted">
+            {form.emailVerificationEnabled
+              ? "Account opening needs an email code and withdrawal needs authenticator plus email code. Save all settings to apply."
+              : "Account opening works directly without an email code. Withdrawal needs the authenticator code only. Save all settings to apply."}
+          </p>
+          {form.emailVerificationEnabled && !s.emailConfigured ? (
             <p className="small muted">Account opening stays paused until the key and sender address are saved. Use a sender address on a domain verified in your Resend account.</p>
           ) : null}
           <div className="field"><label>Sender email address</label>
@@ -855,7 +869,7 @@ function SettingsAdmin({ data, run }: Any) {
               Send test email
             </button>
             {s.resendKeySet ? (
-              <button className="btn small danger" onClick={() => run(() => api("saveSettings", { ...settingsPayload(form, false), clearResendKey: true }), "Email key removed. Account opening is paused until email is configured again.")}>
+              <button className="btn small danger" onClick={() => run(() => api("saveSettings", { ...settingsPayload(form, false), clearResendKey: true }), "Email key removed.")}>
                 Remove saved email key
               </button>
             ) : null}
@@ -1014,6 +1028,7 @@ function settingsPayload(form: Any, clearOxapayKey: boolean) {
     enableTrc20: form.enableTrc20, paymentLifetimeMinutes: Number(form.paymentLifetime),
     oxapayKey: form.oxapayKey,
     emailFrom: form.emailFrom, resendKey: form.resendKey,
+    emailVerificationEnabled: form.emailVerificationEnabled,
     clearOxapayKey,
     clubTiers: form.clubTiers.map((t: Any) => ({ name: t.name, minInvestedCents: toCents(t.min) })),
     aboutText: form.aboutText, footerText: form.footerText,

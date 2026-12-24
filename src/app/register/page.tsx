@@ -16,6 +16,7 @@ function RegisterForm() {
   const [busy, setBusy] = useState(false);
   const [registrationOpen, setRegistrationOpen] = useState(true);
   const [emailReady, setEmailReady] = useState<boolean | null>(null);
+  const [emailVerificationEnabled, setEmailVerificationEnabled] = useState<boolean | null>(null);
   const [step, setStep] = useState<1 | 2>(1);
   const [code, setCode] = useState("");
   const [cooldown, setCooldown] = useState(0);
@@ -23,6 +24,7 @@ function RegisterForm() {
     fetch("/api/state?scope=public").then((r) => r.json()).then((d) => {
       setRegistrationOpen(d.settings?.registrationEnabled !== false);
       setEmailReady(d.settings?.emailConfigured === true);
+      setEmailVerificationEnabled(d.settings?.emailVerificationEnabled === true);
     }).catch(() => undefined);
   }, []);
   const cooling = cooldown > 0;
@@ -40,6 +42,12 @@ function RegisterForm() {
     if (!agree) { setMsg("Please confirm that you have read the terms and risk disclosure."); return; }
     setBusy(true); setMsg("");
     try {
+      if (emailVerificationEnabled === false) {
+        await api("register", { name, email, password, referralCode });
+        setMsg("Account created. Opening your premium client panel now.");
+        window.location.href = "/app?tab=Security";
+        return;
+      }
       await api("registerStart", { name, email, password, referralCode });
       setStep(2); setCooldown(60);
       setMsg(`We sent a 6 digit code to ${email}. Enter it below to open your account. The code expires in 10 minutes.`);
@@ -65,7 +73,7 @@ function RegisterForm() {
       window.location.href = "/app?tab=Security";
     } catch (e) { setMsg(e instanceof Error ? e.message : "The code could not be verified."); setBusy(false); }
   }
-  const paused = emailReady === false;
+  const paused = emailVerificationEnabled === true && emailReady === false;
   return (
     <AuthShell title="Open your account"
       intro="Choose share projects, invest from 1 month to 6 months and track every payment inside your panel."
@@ -86,12 +94,14 @@ function RegisterForm() {
             <input type="checkbox" style={{ width: "auto", marginTop: 4 }} checked={agree} onChange={(e) => setAgree(e.target.checked)} />
             <span>I have read the <Link href="/terms" style={{ fontWeight: 800 }}>terms of service</Link> and the <Link href="/risk" style={{ fontWeight: 800 }}>risk disclosure</Link>. I understand target returns are not guaranteed.</span>
           </label>
-          <p className="small muted" style={{ marginTop: 12 }}>
-            Step 1 of 2. We email a 6 digit verification code to confirm your email address before your account is created.
-          </p>
+          {emailVerificationEnabled ? (
+            <p className="small muted" style={{ marginTop: 12 }}>
+              Step 1 of 2. We email a 6 digit verification code to confirm your email address before your account is created.
+            </p>
+          ) : null}
           {msg ? <div className="notice bad" style={{ marginTop: 14 }}>{msg}</div> : null}
-          <button className="btn gold" style={{ width: "100%", marginTop: 16 }} disabled={busy || !registrationOpen || paused} onClick={sendCode}>
-            {busy ? "Sending your code" : "Email me a verification code"}
+          <button className="btn gold" style={{ width: "100%", marginTop: 16 }} disabled={busy || !registrationOpen || paused || emailVerificationEnabled === null} onClick={sendCode}>
+            {busy ? (emailVerificationEnabled ? "Sending your code" : "Creating your account") : emailVerificationEnabled ? "Email me a verification code" : "Create my account"}
           </button>
         </>
       ) : (
@@ -114,7 +124,7 @@ function RegisterForm() {
             </button>
           </div>
           <p className="small muted" style={{ marginTop: 12 }}>
-            After your account opens, enable authenticator protection in the Security tab. Withdrawals need both your authenticator code and an email code.
+            After your account opens, enable authenticator protection in the Security tab. Withdrawals need your authenticator code and an email code while email verification is switched on.
           </p>
         </>
       )}

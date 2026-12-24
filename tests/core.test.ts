@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import crypto from "node:crypto";
 process.env.APP_SECRET = "unit-test-secret";
 import {
-  addMonths, applyPaidPayment, createWithdrawal, credit, findReferrer, issueEmailCode,
+  addMonths, applyPaidPayment, createWithdrawal, credit, emailVerificationRequired, findReferrer, issueEmailCode,
   monthlySchedule, normalizeState, seedState, startInvestment, targetReturnCents,
   transparencyStats, verifyEmailCode, type Payment, type User,
 } from "../src/lib/core";
@@ -296,6 +296,7 @@ describe("owner first referral code", () => {
 describe("withdrawal double verification", () => {
   function funded() {
     const state = seedState();
+    state.settings.emailVerificationEnabled = true;
     const user = client(state);
     user.balanceCents = 200000;
     user.totpEnabled = true;
@@ -333,12 +334,48 @@ describe("withdrawal double verification", () => {
   });
 });
 
+describe("email verification toggle", () => {
+  it("defaults off, migrates old state off and preserves an admin choice", () => {
+    expect(seedState().settings.emailVerificationEnabled).toBe(false);
+    expect(emailVerificationRequired(seedState())).toBe(false);
+    const old = JSON.parse(JSON.stringify(seedState()));
+    delete old.settings.emailVerificationEnabled;
+    expect(normalizeState(old).settings.emailVerificationEnabled).toBe(false);
+    const on = JSON.parse(JSON.stringify(seedState()));
+    on.settings.emailVerificationEnabled = true;
+    expect(normalizeState(on).settings.emailVerificationEnabled).toBe(true);
+    expect(emailVerificationRequired(normalizeState(on))).toBe(true);
+  });
+  it("withdrawal needs authenticator only while off and both codes while on", () => {
+    const state = seedState();
+    const user = client(state);
+    user.balanceCents = 300000;
+    user.totpEnabled = true;
+    expect(() => createWithdrawal(state, user, {
+      amountCents: 100000, network: "USDT BEP20", walletAddress: "0xabc",
+      authenticatorOk: false, emailCodeOk: false,
+    })).toThrow(/authenticator code is incorrect/);
+    const w = createWithdrawal(state, user, {
+      amountCents: 100000, network: "USDT BEP20", walletAddress: "0xabc",
+      authenticatorOk: true, emailCodeOk: false,
+    });
+    expect(w.status).toBe("pending");
+    state.settings.emailVerificationEnabled = true;
+    expect(() => createWithdrawal(state, user, {
+      amountCents: 100000, network: "USDT BEP20", walletAddress: "0xabc",
+      authenticatorOk: true, emailCodeOk: false,
+    })).toThrow(/email code is incorrect/);
+    expect(state.withdrawals).toHaveLength(1);
+  });
+});
+
 describe("state migration", () => {
   it("adds email fields and backfills an owner referral code without data loss", () => {
     const old = JSON.parse(JSON.stringify(seedState()));
     delete old.emailCodes;
     delete old.settings.resendKeyEnc;
     delete old.settings.emailFrom;
+    delete old.settings.emailVerificationEnabled;
     old.users = [{
       id: "usr_owner99", name: "Owner", email: "owner@example.com", passHash: "x",
       role: "admin", balanceCents: 12345, blocked: false, kycStatus: "none",
@@ -351,6 +388,7 @@ describe("state migration", () => {
     expect(migrated.emailCodes).toEqual([]);
     expect(migrated.settings.resendKeyEnc).toBe("");
     expect(migrated.settings.emailFrom).toBe("");
+    expect(migrated.settings.emailVerificationEnabled).toBe(false);
     expect(migrated.users[0].balanceCents).toBe(12345);
     expect(migrated.users[0].referralCode.length).toBeGreaterThan(4);
     expect(findReferrer(migrated, migrated.users[0].referralCode)?.id).toBe("usr_owner99");

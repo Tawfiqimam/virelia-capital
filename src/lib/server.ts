@@ -73,6 +73,7 @@ export function publicView(state: State) {
       registrationEnabled: s.registrationEnabled, legalPages: s.legalPages, rankingEnabled: s.rankingEnabled,
       clubTiers: s.clubTiers, gatewayConfigured: Boolean(s.oxapayKeyEnc),
       emailConfigured: emailConfig(state).configured,
+      emailVerificationEnabled: s.emailVerificationEnabled === true,
       sandbox: s.oxapaySandbox,
     },
     projects: state.projects.filter((p) => p.status !== "draft" && p.status !== "archived").sort((a, b) => a.sortOrder - b.sortOrder).map((p) => ({
