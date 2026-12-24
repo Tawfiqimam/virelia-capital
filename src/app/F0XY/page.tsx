@@ -4,7 +4,7 @@ import QRCode from "qrcode";
 import { api, AreaChart, BarChart, fmtDate, fmtUsd, LogoMark } from "@/components/ui";
 
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-const TABS = ["Overview", "Projects", "Stocks", "Users", "Investments", "Payments", "Withdrawals", "Exchange", "Referrals", "Support", "Content", "Settings", "Audit Log"];
+const TABS = ["Overview", "Projects", "Stocks", "Users", "Investments", "Deposits", "Payments", "Withdrawals", "Exchange", "Referrals", "Support", "Content", "Settings", "Audit Log"];
 const dollars = (cents: number) => String((cents || 0) / 100);
 const toCents = (v: string) => Math.round(Number(v || 0) * 100);
 
@@ -70,7 +70,7 @@ export default function AdminPanel() {
             <div className="brandrow"><LogoMark size={42} /><span>{data.settings.logoText}</span></div>
             <div className="eyebrow">Admin Panel</div>
             <h1 style={{ fontSize: "clamp(28px,4vw,42px)", marginBottom: 6 }}>{data.settings.siteName} control centre</h1>
-            <p className="muted">Signed in as {data.me.email}. Storage connected through {data.storage}. Payment gateway {data.settings.oxapayKeySet ? "configured" : "not configured yet"}.</p>
+            <p className="muted">Signed in as {data.me.email}. Storage connected through {data.storage}. OxaPay checkout is {data.settings.oxapayEnabled ? (data.settings.oxapayKeySet ? "on" : "on but no key is saved yet") : "off"}. Manual deposit is {data.settings.manualDepositBep20Address || data.settings.manualDepositTrc20Address ? "open" : "waiting for a deposit wallet address in Settings"}.</p>
           </div>
           <button className="btn ghost" onClick={() => run(async () => { await api("logout"); window.location.href = "/"; }, "Signed out.")}>Sign out</button>
         </div>
@@ -78,8 +78,11 @@ export default function AdminPanel() {
       <section className="section" style={{ paddingTop: 34 }}>
         <div className="wrap">
           {msg ? <div className="notice info">{msg}</div> : null}
-          {!data.settings.oxapayKeySet ? (
-            <div className="notice info">Add your OxaPay merchant API key in the Settings tab to complete payment integration. Clients can then deposit and invest through OxaPay invoices.</div>
+          {!data.settings.manualDepositBep20Address && !data.settings.manualDepositTrc20Address ? (
+            <div className="notice info">Manual deposit is ready but no deposit wallet address is saved yet. Add your USDT BEP20 or TRC20 deposit wallet address in the Settings tab so clients can deposit to their wallet.</div>
+          ) : null}
+          {data.settings.oxapayEnabled && !data.settings.oxapayKeySet ? (
+            <div className="notice info">OxaPay checkout is switched on but no merchant API key is saved yet. Add the key in the Settings tab, or switch the toggle off to keep manual deposit only.</div>
           ) : null}
           {data.settings.emailVerificationEnabled && !data.settings.emailConfigured ? (
             <div className="notice info">Email verification is switched on but not configured yet. Add the Resend API key and sender email address in the Settings tab. Account opening stays paused until email is configured.</div>
@@ -124,6 +127,7 @@ export default function AdminPanel() {
               <div className="grid grid4" style={{ marginTop: 20 }}>
                 <div className="card"><div className="bigstat">{data.queues?.kyc || 0}</div><p className="muted">KYC reviews waiting</p></div>
                 <div className="card"><div className="bigstat">{data.queues?.support || 0}</div><p className="muted">Support conversations open</p></div>
+                <div className="card"><div className="bigstat">{data.queues?.manualDeposits || 0}</div><p className="muted">Manual deposits waiting</p></div>
                 <div className="card"><div className="bigstat">{data.queues?.paymentsReview || 0}</div><p className="muted">Payments to review</p></div>
                 <div className="card"><div className="bigstat">{data.queues?.exchange || 0}</div><p className="muted">Exchange approvals waiting</p></div>
               </div>
@@ -253,6 +257,54 @@ export default function AdminPanel() {
                 ))}
               </tbody>
             </table></div>
+            </>
+          )}
+
+          {tab === "Deposits" && (
+            <>
+              <div className="card" style={{ marginBottom: 20 }}>
+                <h3>Manual deposit queue</h3>
+                <p className="muted">Check each transfer in your wallet first. Approve only when the amount, network and transaction hash match what you received. Approval credits the client wallet balance exactly once. Rejection credits nothing and the client sees your reason.</p>
+                <p className="row">
+                  <span className="badge goldb">{(data.manualDeposits || []).filter((d: Any) => d.status === "pending").length} pending</span>
+                  <span className="badge">{(data.manualDeposits || []).filter((d: Any) => d.status === "approved").length} approved</span>
+                  <span className="badge navyb">{(data.manualDeposits || []).filter((d: Any) => d.status === "rejected").length} rejected</span>
+                </p>
+              </div>
+              <div className="tablewrap"><table>
+                <thead><tr><th>Date</th><th>Client</th><th>Amount</th><th>Network</th><th>Transaction hash</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody>
+                  {(data.manualDeposits || []).map((d: Any) => (
+                    <tr key={d.id}>
+                      <td>{fmtDate(d.createdAt)}</td>
+                      <td><b>{d.clientName}</b><br /><span className="small muted">{d.clientEmail}</span></td>
+                      <td>{fmtUsd(d.amountCents)}</td>
+                      <td>USDT {d.network}</td>
+                      <td className="small" style={{ wordBreak: "break-all", maxWidth: 260 }}>{d.txHash}</td>
+                      <td>
+                        <span className={d.status === "approved" ? "badge" : d.status === "rejected" ? "badge redb" : "badge goldb"}>{d.status}</span>
+                        {d.note ? <><br /><span className="small muted">{d.note}</span></> : null}
+                        {d.decidedAt ? <><br /><span className="small muted">Decided {fmtDate(d.decidedAt)}</span></> : null}
+                      </td>
+                      <td>{d.status === "pending" ? (
+                        <div className="row">
+                          <button className="btn small" onClick={() => {
+                            if (window.confirm(`Approve ${fmtUsd(d.amountCents)} for ${d.clientEmail}? The wallet balance is credited once.`)) {
+                              run(() => api("manualDepositDecision", { depositId: d.id, decision: "approve" }), "Deposit approved and credited to the client wallet.");
+                            }
+                          }}>Approve and credit</button>
+                          <button className="btn small danger" onClick={() => {
+                            const note = window.prompt("Reason for rejecting this deposit. The client will see it.");
+                            if (!note) return;
+                            run(() => api("manualDepositDecision", { depositId: d.id, decision: "reject", note }), "Deposit rejected. Nothing was credited.");
+                          }}>Reject</button>
+                        </div>
+                      ) : <span className="small muted">Decided</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+              {!(data.manualDeposits || []).length ? <p className="muted">No manual deposits yet. Client deposit requests will appear here for approval.</p> : null}
             </>
           )}
 
@@ -753,6 +805,10 @@ function SettingsAdmin({ data, run }: Any) {
     minDeposit: dollars(s.minDepositCents), minWithdraw: dollars(s.minWithdrawCents),
     withdrawFeePct: s.withdrawFeePct, maintenance: s.maintenance,
     requireKycWithdraw: s.requireKycWithdraw, oxapaySandbox: s.oxapaySandbox,
+    oxapayEnabled: s.oxapayEnabled === true,
+    manualDepositBep20Address: s.manualDepositBep20Address || "",
+    manualDepositTrc20Address: s.manualDepositTrc20Address || "",
+    manualDepositInstructions: s.manualDepositInstructions || "",
     referralEnabled: s.referralEnabled, referralRates: s.referralRates || [5, 3, 2],
     referralMin: dollars(s.referralMinInvestmentCents), minInvestment: dollars(s.minInvestmentCents),
     checkoutMode: s.checkoutMode || "qr", enableBep20: s.enableBep20 !== false,
@@ -879,10 +935,57 @@ function SettingsAdmin({ data, run }: Any) {
           <p className="small muted">Save all settings first, then send the test email to confirm delivery.</p>
         </div>
         <div className="card" style={{ marginBottom: 20 }}>
+          <h3>Manual deposit</h3>
+          <p className="muted">
+            Clients send USDT to your deposit wallet, then submit the amount and transaction hash in their Wallet tab.
+            You approve each deposit in the Deposits tab and the wallet balance is credited once.
+            Leave an address empty to keep that network closed. Addresses are shown to signed in clients only.
+          </p>
+          <p className="row">
+            <span className={form.manualDepositBep20Address ? "badge" : "badge navyb"}>
+              {form.manualDepositBep20Address ? "USDT BEP20 deposit open" : "USDT BEP20 deposit closed"}
+            </span>
+            <span className={form.manualDepositTrc20Address ? "badge" : "badge navyb"}>
+              {form.manualDepositTrc20Address ? "USDT TRC20 deposit open" : "USDT TRC20 deposit closed"}
+            </span>
+          </p>
+          <div className="field"><label>USDT BEP20 deposit wallet address</label>
+            <input value={form.manualDepositBep20Address} onChange={(e) => set("manualDepositBep20Address", e.target.value.trim())}
+              placeholder="Paste your BEP20 wallet address starting with 0x" autoComplete="off" spellCheck={false} /></div>
+          <div className="field"><label>USDT TRC20 deposit wallet address</label>
+            <input value={form.manualDepositTrc20Address} onChange={(e) => set("manualDepositTrc20Address", e.target.value.trim())}
+              placeholder="Paste your TRC20 wallet address starting with T" autoComplete="off" spellCheck={false} /></div>
+          <div className="field"><label>Minimum deposit USD</label>
+            <input type="number" value={form.minDeposit} onChange={(e) => set("minDeposit", e.target.value)} />
+            <span className="small muted">The same minimum applies to manual deposit and gateway deposit.</span></div>
+          <div className="field"><label>Deposit instruction text for clients</label>
+            <textarea rows={3} value={form.manualDepositInstructions}
+              onChange={(e) => set("manualDepositInstructions", e.target.value)} /></div>
+          <p className="small muted">Save all settings to apply. Check the address and network carefully before saving. Clients send real funds to this address.</p>
+        </div>
+        <div className="card" style={{ marginBottom: 20 }}>
           <h3>OxaPay payment gateway</h3>
           <p className="muted">
             Paste your OxaPay merchant API key here and payment integration is complete. The key is encrypted on the server and never shown in full again.
             {s.oxapayKeySet ? ` Current key ${s.oxapayKeyMasked}.` : " No key is saved yet."}
+          </p>
+          <p className="row">
+            <span className={form.oxapayEnabled ? "badge" : "badge navyb"}>
+              {form.oxapayEnabled ? "OxaPay checkout is on" : "OxaPay checkout is off"}
+            </span>
+            <span className={s.oxapayKeySet ? "badge" : "badge redb"}>
+              {s.oxapayKeySet ? "Merchant key saved" : "Merchant key not saved"}
+            </span>
+          </p>
+          <label style={{ display: "flex", gap: 10, fontWeight: 700, alignItems: "center", margin: "14px 0" }}>
+            <input type="checkbox" role="switch" style={{ width: "auto" }} checked={form.oxapayEnabled}
+              onChange={(e) => set("oxapayEnabled", e.target.checked)} />
+            <span>Enable OxaPay checkout</span>
+          </label>
+          <p className="small muted">
+            {form.oxapayEnabled
+              ? "Clients will see OxaPay checkout after you save all settings and a merchant key is saved."
+              : "Clients see manual deposit only. No OxaPay checkout and no gateway message is shown. Save all settings to apply."}
           </p>
           <div className="notice info">
             Current site address: {typeof window !== "undefined" ? window.location.origin : ""}
@@ -1022,6 +1125,10 @@ function settingsPayload(form: Any, clearOxapayKey: boolean) {
     minDepositCents: toCents(form.minDeposit), minWithdrawCents: toCents(form.minWithdraw),
     withdrawFeePct: Number(form.withdrawFeePct), maintenance: form.maintenance,
     requireKycWithdraw: form.requireKycWithdraw, oxapaySandbox: form.oxapaySandbox,
+    oxapayEnabled: form.oxapayEnabled,
+    manualDepositBep20Address: form.manualDepositBep20Address,
+    manualDepositTrc20Address: form.manualDepositTrc20Address,
+    manualDepositInstructions: form.manualDepositInstructions,
     minInvestmentCents: toCents(form.minInvestment),
     referralEnabled: form.referralEnabled,
     referralRates: form.referralRates.map((x: unknown) => Number(x)),

@@ -20,6 +20,10 @@ export default function ClientPanel() {
   const [msg, setMsg] = useState("");
   const [deposit, setDeposit] = useState("1000");
   const [depositNetwork, setDepositNetwork] = useState("BEP20");
+  const [manualTx, setManualTx] = useState("");
+  const [manualBusy, setManualBusy] = useState(false);
+  const [manualSuccess, setManualSuccess] = useState<Any | null>(null);
+  const [manualQr, setManualQr] = useState("");
   const [checkout, setCheckout] = useState<CheckoutData | null>(null);
   const [withdraw, setWithdraw] = useState("");
   const [network, setNetwork] = useState("USDT BEP20");
@@ -92,6 +96,17 @@ export default function ClientPanel() {
     const timer = setInterval(() => setWithdrawCooldown((c) => Math.max(0, c - 1)), 1000);
     return () => clearInterval(timer);
   }, [withdrawCooling]);
+  const manualCfg = data?.manualDeposit || {};
+  const manualAddress = depositNetwork === "TRC20" ? (manualCfg.trc20Address || "") : (manualCfg.bep20Address || "");
+  useEffect(() => {
+    if (depositNetwork === "BEP20" && !manualCfg.bep20Address && manualCfg.trc20Address) setDepositNetwork("TRC20");
+    if (depositNetwork === "TRC20" && !manualCfg.trc20Address && manualCfg.bep20Address) setDepositNetwork("BEP20");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [manualCfg.bep20Address, manualCfg.trc20Address]);
+  useEffect(() => {
+    if (!manualAddress) { setManualQr(""); return; }
+    QRCode.toDataURL(manualAddress, { width: 260, margin: 2 }).then(setManualQr).catch(() => setManualQr(""));
+  }, [manualAddress]);
   useEffect(() => {
     if (data?.user?.walletAddress && !withdrawWallet) setWithdrawWallet(data.user.walletAddress);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -537,31 +552,106 @@ export default function ClientPanel() {
           {tab === "Wallet" && (
             <>
               <div className="grid grid2" style={{ alignItems: "start" }}>
-                <div className="card">
+                <div className="card manualdeposit">
                   <h3>Wallet deposit</h3>
-                  <p className="muted">Balance {fmtUsd(user.balanceCents)}. Minimum deposit {fmtUsd(pub.settings.minDepositCents)}. Choose USDT BEP20 or USDT TRC20. Confirmed deposits add directly to your wallet balance, ready to buy shares.</p>
-                  <div className="field"><label>Deposit amount in USD</label><input type="number" min="1" value={deposit} onChange={(e) => setDeposit(e.target.value)} /></div>
-                  <NetworkSelect network={depositNetwork} setNetwork={setDepositNetwork} enableBep20={pub.settings.enableBep20} enableTrc20={pub.settings.enableTrc20} />
-                  {pub.settings.gatewayConfigured ? (
-                    <button className="btn gold" onClick={async () => {
-                      try {
-                        const d = await api("createPayment", { kind: "deposit", amountCents: Math.round(Number(deposit || 0) * 100), network: depositNetwork });
-                        if (d.mode === "hosted" && d.paymentUrl) { window.location.href = d.paymentUrl; return; }
-                        setCheckout(d);
-                      } catch (e) { setMsg(e instanceof Error ? e.message : "Deposit could not start."); }
-                    }}>Pay USDT {depositNetwork} with OxaPay</button>
-                  ) : <div className="notice info">Payment gateway is not configured yet. The admin needs to add the OxaPay merchant API key in admin settings.</div>}
-                  {checkout ? <CheckoutPanel checkout={checkout} onPaid={load} /> : null}
-                  <h3 style={{ marginTop: 26 }}>Payments</h3>
-                  {(data.payments || []).length ? data.payments.map((p: Any) => (
-                    <div className="spread" key={p.id} style={{ padding: "9px 0", borderBottom: "1px solid var(--line)" }}>
-                      <span>{p.kind} {fmtUsd(p.amountCents)}<br /><span className="small muted">{fmtDate(p.createdAt)} USDT {p.network}{p.address ? ` ${p.address}` : ""}</span></span>
-                      <span className="row"><span className="badge navyb">{p.status}</span>
-                        {p.status !== "paid" ? <button className="btn small light" onClick={() => run(() => api("recheckPayment", { paymentId: p.id }), "Payment status checked.")}>Recheck</button> : null}
-                        {p.paymentUrl && p.status === "pending" ? <a className="btn small" href={p.paymentUrl}>Pay now</a> : null}
-                      </span>
+                  <p className="muted">Balance {fmtUsd(user.balanceCents)}. Minimum deposit {fmtUsd(pub.settings.minDepositCents)}. Send USDT to the deposit address for your chosen network, then submit the amount and transaction hash. Approved deposits add directly to your wallet balance, ready to buy shares.</p>
+                  {manualCfg.instructions ? <p className="small muted">{manualCfg.instructions}</p> : null}
+                  <NetworkSelect network={depositNetwork} setNetwork={setDepositNetwork}
+                    enableBep20={Boolean(manualCfg.bep20Address) || pub.settings.gatewayConfigured}
+                    enableTrc20={Boolean(manualCfg.trc20Address) || pub.settings.gatewayConfigured} />
+                  {manualAddress ? (
+                    <div className="manualaddress">
+                      {manualQr ? <img src={manualQr} alt={`USDT ${depositNetwork} deposit QR code`} width={190} height={190} /> : null}
+                      <div className="field" style={{ flex: 1 }}>
+                        <label>USDT {depositNetwork} deposit address</label>
+                        <input readOnly value={manualAddress} onFocus={(e) => e.target.select()} />
+                        <span className="small muted">Send only USDT on the {depositNetwork} network to this address. Sending on the wrong network can lose your funds permanently.</span>
+                        <div className="row" style={{ marginTop: 10 }}>
+                          <button className="btn small" onClick={() => { navigator.clipboard?.writeText(manualAddress); setToast("Deposit address copied."); setTimeout(() => setToast(""), 2600); }}>Copy address</button>
+                        </div>
+                      </div>
                     </div>
-                  )) : <p className="muted">Your deposits and investment payments will appear here.</p>}
+                  ) : (
+                    <div className="notice info">Manual deposit on USDT {depositNetwork} is not open yet. {manualCfg.bep20Address || manualCfg.trc20Address ? "Please choose the other network." : "Please contact support for deposit help."}</div>
+                  )}
+                  <div className="field"><label>Amount sent in USD</label><input type="number" min="1" value={deposit} onChange={(e) => setDeposit(e.target.value)} /></div>
+                  <div className="field"><label>Transaction hash</label>
+                    <input value={manualTx} onChange={(e) => setManualTx(e.target.value.trim())}
+                      placeholder={depositNetwork === "TRC20" ? "Paste the 64 character transaction hash" : "Paste the transaction hash starting with 0x"}
+                      autoComplete="off" spellCheck={false} />
+                    <span className="small muted">Each transaction hash can be submitted once only. Your balance is credited after our team confirms the transfer.</span></div>
+                  <button className="btn gold" style={{ width: "100%" }} disabled={!manualAddress || manualBusy}
+                    onClick={async () => {
+                      setManualBusy(true); setMsg("");
+                      try {
+                        await api("manualDepositSubmit", {
+                          amountCents: Math.round(Number(deposit || 0) * 100),
+                          network: depositNetwork, txHash: manualTx,
+                        });
+                        setManualSuccess({ amountCents: Math.round(Number(deposit || 0) * 100), network: depositNetwork });
+                        setManualTx("");
+                        await load();
+                      } catch (e) { setMsg(e instanceof Error ? e.message : "Deposit request could not be submitted."); }
+                      setManualBusy(false);
+                    }}>
+                    {manualBusy ? "Submitting deposit request" : "Submit deposit for approval"}
+                  </button>
+                  {manualSuccess ? (
+                    <div className="manualsuccess" role="status">
+                      <span className="successringwrap" aria-hidden>
+                        <span className="successring"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24" /><path d="M14 27l8 8 16-17" /></svg></span>
+                        {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+                          <span key={i} className="goldparticle" style={{ "--dx": `${Math.cos(i * 0.785) * 64}px`, "--dy": `${Math.sin(i * 0.785) * 64}px` } as Any} />
+                        ))}
+                      </span>
+                      <div>
+                        <b>Deposit request received</b>
+                        <p className="small muted" style={{ margin: "4px 0 0" }}>
+                          {fmtUsd(manualSuccess.amountCents)} on USDT {manualSuccess.network} is pending confirmation.
+                          Your wallet balance is credited after approval, then you can buy shares from balance.
+                        </p>
+                      </div>
+                    </div>
+                  ) : null}
+                  {pub.settings.gatewayConfigured ? (
+                    <div style={{ marginTop: 20 }}>
+                      <p className="small muted">Prefer instant checkout? Pay through the secure gateway instead.</p>
+                      <button className="btn light" onClick={async () => {
+                        try {
+                          const d = await api("createPayment", { kind: "deposit", amountCents: Math.round(Number(deposit || 0) * 100), network: depositNetwork });
+                          if (d.mode === "hosted" && d.paymentUrl) { window.location.href = d.paymentUrl; return; }
+                          setCheckout(d);
+                        } catch (e) { setMsg(e instanceof Error ? e.message : "Deposit could not start."); }
+                      }}>Pay USDT {depositNetwork} with OxaPay</button>
+                      {checkout ? <CheckoutPanel checkout={checkout} onPaid={load} /> : null}
+                    </div>
+                  ) : null}
+                  <h3 style={{ marginTop: 26 }}>Deposit history</h3>
+                  {(data.manualDeposits || []).length ? data.manualDeposits.map((d: Any) => (
+                    <div key={d.id} style={{ padding: "9px 0", borderBottom: "1px solid var(--line)" }}>
+                      <div className="spread">
+                        <span><b>{fmtUsd(d.amountCents)}</b> manual deposit<br />
+                          <span className="small muted">{fmtDate(d.createdAt)} USDT {d.network}</span></span>
+                        <span className={d.status === "approved" ? "badge" : d.status === "rejected" ? "badge redb" : "badge goldb"}>{d.status}</span>
+                      </div>
+                      <p className="small muted" style={{ wordBreak: "break-all", margin: "4px 0 0" }}>Transaction {d.txHash}</p>
+                      {d.status === "rejected" && d.note ? <p className="small" style={{ margin: "4px 0 0" }}>Reason: {d.note}</p> : null}
+                      {d.status === "pending" ? <p className="small muted" style={{ margin: "4px 0 0" }}>Waiting for confirmation. Balance is credited after approval.</p> : null}
+                    </div>
+                  )) : <p className="muted">Your manual deposits will appear here with pending, approved or rejected status.</p>}
+                  {(data.payments || []).length ? (
+                    <>
+                      <h3 style={{ marginTop: 26 }}>Gateway payments</h3>
+                      {data.payments.map((p: Any) => (
+                        <div className="spread" key={p.id} style={{ padding: "9px 0", borderBottom: "1px solid var(--line)" }}>
+                          <span>{p.kind} {fmtUsd(p.amountCents)}<br /><span className="small muted">{fmtDate(p.createdAt)} USDT {p.network}{p.address ? ` ${p.address}` : ""}</span></span>
+                          <span className="row"><span className="badge navyb">{p.status}</span>
+                            {p.status !== "paid" && pub.settings.gatewayConfigured ? <button className="btn small light" onClick={() => run(() => api("recheckPayment", { paymentId: p.id }), "Payment status checked.")}>Recheck</button> : null}
+                          </span>
+                        </div>
+                      ))}
+                    </>
+                  ) : null}
                 </div>
                 <div className="card">
                   <h3>Request withdrawal</h3>
@@ -737,10 +827,12 @@ export default function ClientPanel() {
                   <div className="notice info">Your wallet is short by <b>{fmtUsd(short)}</b> for this purchase. Add funds in your wallet, then buy from balance.</div>
                   <button className="btn gold buyconfirm" onClick={() => { setBuySel(null); setTab("Wallet"); }}>Go to wallet deposit</button>
                 </>)}
-                <button className="btn small light" style={{ marginTop: 10 }} onClick={() => setShowDirect((v) => !v)}>
-                  {showDirect ? "Hide direct checkout" : "Pay directly instead"}
-                </button>
-                {showDirect ? <div style={{ marginTop: 12 }}>
+                {pub.settings.gatewayConfigured ? (
+                  <button className="btn small light" style={{ marginTop: 10 }} onClick={() => setShowDirect((v) => !v)}>
+                    {showDirect ? "Hide direct checkout" : "Pay directly instead"}
+                  </button>
+                ) : null}
+                {pub.settings.gatewayConfigured && showDirect ? <div style={{ marginTop: 12 }}>
                   <InvestBox project={buySel.project as PublicProject} gatewayConfigured={pub.settings.gatewayConfigured} balanceCents={user.balanceCents} onDone={load} enableBep20={pub.settings.enableBep20} enableTrc20={pub.settings.enableTrc20} />
                 </div> : null}
               </>);

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import crypto from "node:crypto";
 process.env.APP_SECRET = "unit-test-secret";
 import {
-  addMonths, applyPaidPayment, createWithdrawal, credit, emailVerificationRequired, findReferrer, issueEmailCode,
-  monthlySchedule, normalizeState, seedState, startInvestment, targetReturnCents,
+  addMonths, applyPaidPayment, createWithdrawal, credit, decideManualDeposit, emailVerificationRequired, findReferrer, gatewayCheckoutAvailable, issueEmailCode,
+  monthlySchedule, normalizeState, seedState, startInvestment, submitManualDeposit, targetReturnCents,
   transparencyStats, verifyEmailCode, type Payment, type User,
 } from "../src/lib/core";
 import { encryptSecret, decryptSecret, hashOtp, hashPassword, newOtpCode, newTotpSecret, strongPassword, totpCode, verifyOxapayHmac, verifyPassword, verifyTotp } from "../src/lib/security";
@@ -430,5 +430,100 @@ describe("wallet balance purchase", () => {
     credit(state, buyer, 40000, "deposit_oxapay", "pay_dep2", "Deposit confirmed");
     expect(buyer.balanceCents).toBeLessThan(100000);
     expect(100000 - buyer.balanceCents).toBe(60000);
+  });
+});
+
+describe("manual deposit and gateway toggle", () => {
+  const bepHash = "0x" + "a".repeat(64);
+  const trcHash = "b".repeat(64);
+  function manualState() {
+    const state = seedState();
+    state.settings.manualDepositBep20Address = "0x" + "1".repeat(40);
+    state.settings.manualDepositTrc20Address = "T" + "2".repeat(33);
+    return state;
+  }
+  it("gateway checkout stays hidden while the toggle is off, even with a saved key", () => {
+    const state = seedState();
+    expect(state.settings.oxapayEnabled).toBe(false);
+    expect(gatewayCheckoutAvailable(state)).toBe(false);
+    state.settings.oxapayKeyEnc = "encrypted-key";
+    expect(gatewayCheckoutAvailable(state)).toBe(false);
+    state.settings.oxapayEnabled = true;
+    expect(gatewayCheckoutAvailable(state)).toBe(true);
+    state.settings.oxapayKeyEnc = "";
+    expect(gatewayCheckoutAvailable(state)).toBe(false);
+    const old = JSON.parse(JSON.stringify(seedState()));
+    delete old.settings.oxapayEnabled;
+    delete old.manualDeposits;
+    const migrated = normalizeState(old);
+    expect(migrated.settings.oxapayEnabled).toBe(false);
+    expect(migrated.manualDeposits).toEqual([]);
+    expect(migrated.settings.manualDepositBep20Address).toBe("");
+  });
+  it("manual deposit submit creates a pending request and credits nothing yet", () => {
+    const state = manualState();
+    const user = client(state);
+    const deposit = submitManualDeposit(state, user, { amountCents: 100000, network: "BEP20", txHash: bepHash });
+    expect(deposit.status).toBe("pending");
+    expect(user.balanceCents).toBe(0);
+    expect(state.ledger).toHaveLength(0);
+    expect(state.notifications.some((n) => n.title === "Deposit request received")).toBe(true);
+  });
+  it("duplicate transaction hash is blocked across clients and letter case", () => {
+    const state = manualState();
+    const first = client(state);
+    const second = client(state); second.id = "usr_second"; second.email = "second@example.com";
+    submitManualDeposit(state, first, { amountCents: 100000, network: "TRC20", txHash: trcHash });
+    expect(() => submitManualDeposit(state, second, { amountCents: 100000, network: "TRC20", txHash: trcHash.toUpperCase() }))
+      .toThrow(/already submitted/);
+    expect(state.manualDeposits).toHaveLength(1);
+  });
+  it("invalid amount, hash and closed network are refused", () => {
+    const state = manualState();
+    const user = client(state);
+    expect(() => submitManualDeposit(state, user, { amountCents: 500, network: "BEP20", txHash: bepHash }))
+      .toThrow(/Minimum deposit/);
+    expect(() => submitManualDeposit(state, user, { amountCents: 100000, network: "BEP20", txHash: "not-a-hash" }))
+      .toThrow(/transaction hash/);
+    state.settings.manualDepositTrc20Address = "";
+    expect(() => submitManualDeposit(state, user, { amountCents: 100000, network: "TRC20", txHash: trcHash }))
+      .toThrow(/not open yet/);
+    expect(state.manualDeposits).toHaveLength(0);
+  });
+  it("approve credits the wallet exactly once and double approve is blocked", () => {
+    const state = manualState();
+    const user = client(state);
+    const deposit = submitManualDeposit(state, user, { amountCents: 150000, network: "BEP20", txHash: bepHash });
+    const decided = decideManualDeposit(state, "owner@example.com", deposit.id, "approve");
+    expect(decided.status).toBe("approved");
+    expect(user.balanceCents).toBe(150000);
+    expect(state.ledger).toHaveLength(1);
+    expect(state.ledger[0].type).toBe("deposit_manual");
+    expect(state.ledger[0].balanceAfterCents).toBe(150000);
+    expect(state.audit.some((a) => a.action === "manual_deposit_approve")).toBe(true);
+    expect(() => decideManualDeposit(state, "owner@example.com", deposit.id, "approve"))
+      .toThrow(/already approved/);
+    expect(user.balanceCents).toBe(150000);
+    expect(state.ledger).toHaveLength(1);
+    // Balance buy works after approval.
+    credit(state, user, -100000, "investment", state.projects[0].id, "Invested from wallet balance");
+    const inv = startInvestment(state, user, state.projects[0], 100000, 2, "balance");
+    expect(inv.status).toBe("active");
+    expect(user.balanceCents).toBe(50000);
+  });
+  it("reject credits nothing, needs a reason and notifies the client", () => {
+    const state = manualState();
+    const user = client(state);
+    const deposit = submitManualDeposit(state, user, { amountCents: 100000, network: "TRC20", txHash: trcHash });
+    expect(() => decideManualDeposit(state, "owner@example.com", deposit.id, "reject", ""))
+      .toThrow(/reason/);
+    expect(deposit.status).toBe("pending");
+    const decided = decideManualDeposit(state, "owner@example.com", deposit.id, "reject", "Amount received was lower than submitted.");
+    expect(decided.status).toBe("rejected");
+    expect(user.balanceCents).toBe(0);
+    expect(state.ledger).toHaveLength(0);
+    expect(state.notifications.some((n) => n.title === "Deposit rejected" && n.body.includes("lower than submitted"))).toBe(true);
+    expect(() => decideManualDeposit(state, "owner@example.com", deposit.id, "approve"))
+      .toThrow(/already rejected/);
   });
 });

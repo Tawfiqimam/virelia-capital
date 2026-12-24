@@ -719,3 +719,14 @@ td{border-color:var(--line)}
 .brandrow{display:flex;align-items:center;gap:12px;font-weight:900;font-size:19px;letter-spacing:.01em;color:#fff;margin-bottom:14px}
 .brandrow.dark{color:inherit}
 .logomark{background:linear-gradient(150deg,#0a2140,#061224);border-radius:50%}
+.manualdeposit{position:relative;overflow:hidden}
+.manualdeposit::before{content:"";position:absolute;inset:0 0 auto;height:3px;background:linear-gradient(90deg,#2ee6a8,#eccd7e,#2ee6a8);background-size:200% 100%;animation:cpbordermove 5s ease infinite}
+.manualaddress{display:flex;gap:16px;align-items:flex-start;margin:16px 0;padding:14px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid rgba(212,175,55,.35)}
+.manualaddress img{border-radius:14px;flex:0 0 auto;background:#fff;padding:6px}
+.manualaddress input{word-break:break-all}
+.manualsuccess{display:flex;gap:16px;align-items:center;margin-top:18px;padding:16px;border-radius:16px;background:linear-gradient(150deg,rgba(46,230,168,.14),rgba(212,175,55,.10));border:1px solid rgba(46,230,168,.45);animation:sheet3d .55s ease both}
+.successringwrap{position:relative;flex:0 0 auto;width:64px;height:64px;display:grid;place-items:center}
+.successringwrap .successring{width:64px;height:64px;margin:0;display:block}
+.successringwrap .successring svg{width:64px;height:64px}
+@media(max-width:600px){.manualaddress{flex-direction:column;align-items:center}.manualaddress .field{width:100%}}
+@media(prefers-reduced-motion:reduce){.manualdeposit::before,.manualsuccess{animation:none}}

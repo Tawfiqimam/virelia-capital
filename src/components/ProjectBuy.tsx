@@ -99,10 +99,12 @@ export default function ProjectBuy({ project, balanceCents, gatewayConfigured, e
           <button className="btn small light" style={{ marginTop: 10 }} onClick={() => setStage("form")}>Change amount or term</button>
         </div>
       )}
-      <button className="btn small light" style={{ marginTop: 12 }} onClick={() => setShowDirect((v) => !v)}>
-        {showDirect ? "Hide direct checkout" : "Pay directly instead"}
-      </button>
-      {showDirect ? (
+      {gatewayConfigured ? (
+        <button className="btn small light" style={{ marginTop: 12 }} onClick={() => setShowDirect((v) => !v)}>
+          {showDirect ? "Hide direct checkout" : "Pay directly instead"}
+        </button>
+      ) : null}
+      {gatewayConfigured && showDirect ? (
         <div style={{ marginTop: 12 }}>
           <InvestBox project={project} gatewayConfigured={gatewayConfigured} balanceCents={balance}
             enableBep20={enableBep20} enableTrc20={enableTrc20} />

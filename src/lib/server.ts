@@ -6,7 +6,7 @@ import { emailConfig } from "./email";
 import { cleanFrontText } from "./frontText";
 import { loadState, storageKind } from "./store";
 import {
-  clubTierFor, initialsOf, investorRanking, projectBackers, projectRaisedCents,
+  clubTierFor, gatewayCheckoutAvailable, initialsOf, investorRanking, projectBackers, projectRaisedCents,
   transparencyStats, type State, type User,
 } from "./core";
 
@@ -80,7 +80,9 @@ export function publicView(state: State) {
       aboutText: cleanFrontText(s.aboutText), howSteps: cleanList(s.howSteps, ["title", "text"]), footerText: cleanFrontText(s.footerText),
       socialLinks: s.socialLinks, sectors: s.sectors.map(cleanFrontText),
       registrationEnabled: s.registrationEnabled, legalPages: { terms: cleanFrontText(s.legalPages?.terms), privacy: cleanFrontText(s.legalPages?.privacy), risk: cleanFrontText(s.legalPages?.risk) }, rankingEnabled: s.rankingEnabled,
-      clubTiers: cleanList(s.clubTiers, ["name"]), gatewayConfigured: Boolean(s.oxapayKeyEnc),
+      clubTiers: cleanList(s.clubTiers, ["name"]),
+      gatewayEnabled: s.oxapayEnabled === true,
+      gatewayConfigured: gatewayCheckoutAvailable(state),
       emailConfigured: emailConfig(state).configured,
       emailVerificationEnabled: s.emailVerificationEnabled === true,
       sandbox: s.oxapaySandbox,
@@ -110,6 +112,13 @@ export function clientView(state: State, user: User) {
     user: { ...safeUser, clubTier: clubTierFor(state, user.id) },
     investments: mine,
     payments: state.payments.filter((p) => p.userId === user.id).slice(0, 50),
+    manualDeposits: state.manualDeposits.filter((d) => d.userId === user.id).slice(0, 50),
+    manualDeposit: {
+      bep20Address: (state.settings.manualDepositBep20Address || "").trim(),
+      trc20Address: (state.settings.manualDepositTrc20Address || "").trim(),
+      instructions: state.settings.manualDepositInstructions || "",
+      minDepositCents: state.settings.minDepositCents,
+    },
     ledger: state.ledger.filter((l) => l.userId === user.id).slice(0, 100),
     withdrawals: state.withdrawals.filter((w) => w.userId === user.id),
     notifications: state.notifications.filter((n) => n.userId === user.id).slice(0, 50),
@@ -189,6 +198,10 @@ export function adminView(state: State) {
     stocks: state.stocks,
     investments: state.investments.slice(0, 500),
     payments: state.payments.slice(0, 200),
+    manualDeposits: state.manualDeposits.slice(0, 200).map((d) => {
+      const client = state.users.find((u) => u.id === d.userId);
+      return { ...d, clientName: client?.name || "", clientEmail: client?.email || d.userId };
+    }),
     withdrawals: state.withdrawals.slice(0, 200),
     exchange: state.exchange,
     questions: state.questions.slice(0, 200),
@@ -220,6 +233,7 @@ export function adminView(state: State) {
     queues: {
       kyc: state.users.filter((u) => u.kycStatus === "pending").length,
       withdrawals: state.withdrawals.filter((w) => w.status === "pending").length,
+      manualDeposits: state.manualDeposits.filter((d) => d.status === "pending").length,
       settlements: state.investments.filter((i) => i.status === "active" && i.maturityAt <= new Date().toISOString()).length,
       support: state.tickets.filter((t) => t.status === "open").length,
       paymentsReview: state.payments.filter((pay) => pay.status === "paying" || pay.reviewState === "needs_review").length,

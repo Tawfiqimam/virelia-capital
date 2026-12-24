@@ -10,7 +10,9 @@ export interface Settings {
   supportEmail: string;
   minDepositCents: number; minWithdrawCents: number; minInvestmentCents: number; withdrawFeePct: number;
   maintenance: boolean; requireKycWithdraw: boolean;
-  oxapayKeyEnc: string; oxapaySandbox: boolean;
+  oxapayKeyEnc: string; oxapaySandbox: boolean; oxapayEnabled: boolean;
+  manualDepositBep20Address: string; manualDepositTrc20Address: string;
+  manualDepositInstructions: string;
   resendKeyEnc: string; emailFrom: string; emailVerificationEnabled: boolean;
   checkoutMode: "qr" | "hosted"; enableBep20: boolean; enableTrc20: boolean; paymentLifetimeMinutes: number;
   referralEnabled: boolean; referralRates: number[]; referralMinInvestmentCents: number;
@@ -68,6 +70,12 @@ export interface LedgerEntry {
   id: string; userId: string; type: string; amountCents: number;
   balanceAfterCents: number; ref: string; note: string; createdAt: string;
 }
+export interface ManualDeposit {
+  id: string; userId: string; amountCents: number;
+  network: "BEP20" | "TRC20"; txHash: string;
+  status: "pending" | "approved" | "rejected";
+  note: string; createdAt: string; decidedAt: string; decidedBy: string; creditedAt: string;
+}
 export interface Withdrawal {
   id: string; userId: string; amountCents: number; feeCents: number;
   walletAddress: string; network: string;
@@ -117,7 +125,7 @@ export interface State {
   settings: Settings;
   users: User[]; projects: Project[]; stocks: Stock[];
   investments: Investment[]; payments: Payment[]; ledger: LedgerEntry[];
-  withdrawals: Withdrawal[]; exchange: ExchangeListing[];
+  withdrawals: Withdrawal[]; manualDeposits: ManualDeposit[]; exchange: ExchangeListing[];
   notifications: Notification[]; updates: ProjectUpdate[]; questions: Question[];
   announcements: Announcement[]; faqs: Faq[]; audit: AuditEntry[]; commissions: Commission[]; tickets: SupportTicket[]; spotlights: InvestorSpotlight[]; partners: PartnerCompany[];
   loginHistory: { id: string; userId: string; email: string; ip: string; success: boolean; at: string }[];
@@ -351,7 +359,10 @@ export function seedState(): State {
       supportEmail: "support@vireliacapital.com",
       minDepositCents: 100000, minWithdrawCents: 10000, minInvestmentCents: 100000, withdrawFeePct: 1,
       maintenance: false, requireKycWithdraw: false,
-      oxapayKeyEnc: "", oxapaySandbox: true, resendKeyEnc: "", emailFrom: "", emailVerificationEnabled: false, checkoutMode: "qr", enableBep20: true, enableTrc20: true, paymentLifetimeMinutes: 60,
+      oxapayKeyEnc: "", oxapaySandbox: true, oxapayEnabled: false,
+      manualDepositBep20Address: "", manualDepositTrc20Address: "",
+      manualDepositInstructions: "Send USDT to the address for your chosen network, then submit the amount and transaction hash here. Your wallet balance is credited after our team confirms the transfer.",
+      resendKeyEnc: "", emailFrom: "", emailVerificationEnabled: false, checkoutMode: "qr", enableBep20: true, enableTrc20: true, paymentLifetimeMinutes: 60,
       referralEnabled: true, referralRates: [5, 3, 2], referralMinInvestmentCents: 100000,
       clubTiers: [
         { name: "Member", minInvestedCents: 0 },
@@ -410,7 +421,7 @@ export function seedState(): State {
       stock("GOOGL", "Alphabet Inc.", "NASDAQ", "Technology", 28942, -0.17, [286.4, 289.92, 289.42]),
       stock("META", "Meta Platforms, Inc.", "NASDAQ", "Technology", 73022, -0.25, [722.6, 732.04, 730.22]),
     ],
-    investments: [], payments: [], ledger: [], withdrawals: [], exchange: [], commissions: [], tickets: [], spotlights: [], partners: [], loginHistory: [],
+    investments: [], payments: [], ledger: [], withdrawals: [], manualDeposits: [], exchange: [], commissions: [], tickets: [], spotlights: [], partners: [], loginHistory: [],
     notifications: [], updates: [], questions: [], announcements: [],
     faqs: [
       { id: "faq_1", q: "How do I start investing?", a: "Create a client account, choose a share project, pick a term from 1 month to 6 months, then confirm through secure checkout or invest from your balance. Your investment starts automatically once your transfer is confirmed." },
@@ -430,7 +441,7 @@ export function normalizeState(raw: unknown): State {
   if (!raw || typeof raw !== "object") return seed;
   const s = raw as State;
   s.settings = { ...seed.settings, ...(s.settings || {}) };
-  for (const k of ["users", "projects", "stocks", "investments", "payments", "ledger", "withdrawals", "exchange", "notifications", "updates", "questions", "announcements", "faqs", "audit", "sessions", "commissions", "tickets", "spotlights", "partners", "loginHistory", "emailCodes"] as const) {
+  for (const k of ["users", "projects", "stocks", "investments", "payments", "ledger", "withdrawals", "manualDeposits", "exchange", "notifications", "updates", "questions", "announcements", "faqs", "audit", "sessions", "commissions", "tickets", "spotlights", "partners", "loginHistory", "emailCodes"] as const) {
     if (!Array.isArray(s[k])) (s as unknown as Record<string, unknown>)[k] = seed[k];
   }
   if (!s.settings.checkoutMode) s.settings.checkoutMode = "qr";
@@ -457,6 +468,14 @@ export function normalizeState(raw: unknown): State {
   if (s.settings.resendKeyEnc === undefined) s.settings.resendKeyEnc = "";
   if (s.settings.emailFrom === undefined) s.settings.emailFrom = "";
   if (s.settings.emailVerificationEnabled === undefined) s.settings.emailVerificationEnabled = false;
+  if (s.settings.oxapayEnabled === undefined) s.settings.oxapayEnabled = false;
+  if (s.settings.manualDepositBep20Address === undefined) s.settings.manualDepositBep20Address = "";
+  if (s.settings.manualDepositTrc20Address === undefined) s.settings.manualDepositTrc20Address = "";
+  if (!s.settings.manualDepositInstructions) s.settings.manualDepositInstructions = seed.settings.manualDepositInstructions;
+  for (const d of s.manualDeposits) {
+    d.note = d.note || ""; d.decidedAt = d.decidedAt || "";
+    d.decidedBy = d.decidedBy || ""; d.creditedAt = d.creditedAt || "";
+  }
   const cutoff = Date.now() - 864e5;
   s.emailCodes = s.emailCodes.filter((c) => !c.usedAt && new Date(c.expiresAt).getTime() > cutoff);
   const seedSettings = seedState().settings;
@@ -635,4 +654,110 @@ export function createWithdrawal(
   state.withdrawals.unshift(withdrawal);
   notify(state, user.id, "Withdrawal requested", `${fmtUsd(input.amountCents)} withdrawal is waiting for admin approval.`);
   return withdrawal;
+}
+
+/** OxaPay checkout is offered only while the owner toggle is on and a key is saved. */
+export function gatewayCheckoutAvailable(state: State): boolean {
+  return state.settings.oxapayEnabled === true && Boolean(state.settings.oxapayKeyEnc);
+}
+
+export function manualDepositAddress(state: State, network: string): string {
+  return network === "TRC20"
+    ? (state.settings.manualDepositTrc20Address || "").trim()
+    : (state.settings.manualDepositBep20Address || "").trim();
+}
+
+export function validDepositAddress(network: string, address: string): boolean {
+  const value = address.trim();
+  if (!value) return true;
+  return network === "TRC20" ? /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(value) : /^0x[0-9a-fA-F]{40}$/.test(value);
+}
+
+export function validTxHash(network: string, txHash: string): boolean {
+  const value = txHash.trim();
+  return network === "TRC20" ? /^[0-9a-fA-F]{64}$/.test(value) : /^0x[0-9a-fA-F]{64}$/.test(value);
+}
+
+/**
+ * Client submits a manual deposit after sending USDT to the owner wallet.
+ * Nothing is credited here. The owner approves from the deposit queue after
+ * checking the transfer. A transaction hash can be submitted once only.
+ */
+export function submitManualDeposit(
+  state: State, user: User,
+  input: { amountCents: number; network: string; txHash: string },
+): ManualDeposit {
+  if (state.settings.maintenance) throw new Error("The platform is under maintenance. Please try again later.");
+  const network = input.network === "TRC20" ? "TRC20" : "BEP20";
+  if (!manualDepositAddress(state, network)) {
+    throw new Error(`Manual deposit on USDT ${network} is not open yet. Please choose the other network or contact support.`);
+  }
+  if (!Number.isFinite(input.amountCents) || input.amountCents < state.settings.minDepositCents) {
+    throw new Error(`Minimum deposit is ${fmtUsd(state.settings.minDepositCents)}.`);
+  }
+  const txHash = input.txHash.trim();
+  if (!validTxHash(network, txHash)) {
+    throw new Error(network === "TRC20"
+      ? "Please enter the full 64 character transaction hash from your wallet."
+      : "Please enter the full transaction hash starting with 0x from your wallet.");
+  }
+  const normalized = txHash.toLowerCase();
+  const duplicate = state.manualDeposits.some((d) => d.txHash.toLowerCase() === normalized)
+    || state.payments.some((p) => p.txHash && p.txHash.toLowerCase() === normalized);
+  if (duplicate) throw new Error("This transaction hash was already submitted. Each transfer can be claimed once only.");
+  const deposit: ManualDeposit = {
+    id: uid("mdep"), userId: user.id, amountCents: Math.round(input.amountCents),
+    network, txHash, status: "pending", note: "",
+    createdAt: nowIso(), decidedAt: "", decidedBy: "", creditedAt: "",
+  };
+  state.manualDeposits.unshift(deposit);
+  notify(state, user.id, "Deposit request received",
+    `${fmtUsd(deposit.amountCents)} manual deposit on USDT ${network} is waiting for confirmation. Your wallet balance is credited after approval.`);
+  audit(state, user.email, "manual_deposit_submit",
+    `${deposit.id} ${fmtUsd(deposit.amountCents)} USDT ${network} transaction ${txHash}`);
+  return deposit;
+}
+
+/**
+ * Owner decision on a manual deposit. Approval credits the client wallet
+ * exactly once through the ledger. Rejection credits nothing. A decided
+ * deposit can never be decided again, so double approval is impossible.
+ */
+export function decideManualDeposit(
+  state: State, actorEmail: string, depositId: string,
+  decision: "approve" | "reject", note = "",
+): ManualDeposit {
+  const deposit = state.manualDeposits.find((d) => d.id === depositId);
+  if (!deposit) throw new Error("Manual deposit not found.");
+  if (deposit.status !== "pending") {
+    throw new Error(`This deposit was already ${deposit.status}. It cannot be decided again.`);
+  }
+  const owner = state.users.find((u) => u.id === deposit.userId);
+  if (!owner) throw new Error("Deposit client account not found.");
+  if (decision === "reject" && !note.trim()) {
+    throw new Error("Please write the reason for rejecting this deposit. The client will see it.");
+  }
+  deposit.decidedAt = nowIso();
+  deposit.decidedBy = actorEmail;
+  if (decision === "approve") {
+    deposit.status = "approved";
+    deposit.note = note.trim();
+    deposit.creditedAt = nowIso();
+    credit(state, owner, deposit.amountCents, "deposit_manual", deposit.id,
+      `Manual deposit approved. USDT ${deposit.network} transaction ${deposit.txHash}`);
+    notify(state, owner.id, "Deposit approved",
+      `${fmtUsd(deposit.amountCents)} was added to your wallet balance. You can now buy shares from balance.`);
+    audit(state, actorEmail, "manual_deposit_approve",
+      `${deposit.id} ${fmtUsd(deposit.amountCents)} credited to ${owner.email}. Transaction ${deposit.txHash}`);
+    runAutoInvest(state, owner);
+  } else {
+    const reason = note.trim();
+    deposit.status = "rejected";
+    deposit.note = reason;
+    notify(state, owner.id, "Deposit rejected",
+      `Your ${fmtUsd(deposit.amountCents)} manual deposit was not approved. Reason: ${reason}`);
+    audit(state, actorEmail, "manual_deposit_reject",
+      `${deposit.id} ${fmtUsd(deposit.amountCents)} for ${owner.email} rejected. Reason: ${reason}`);
+  }
+  return deposit;
 }

@@ -331,7 +331,9 @@ export function InvestBox({ project, gatewayConfigured, balanceCents, onDone, en
   return (
     <div className="card">
       <h3>Invest in this project</h3>
-      <p className="muted small">Step one choose amount. Step two choose term. Step three choose USDT network and pay. Your investment starts as soon as OxaPay confirms payment.</p>
+      <p className="muted small">{gatewayConfigured
+        ? "Step one choose amount. Step two choose term. Step three choose USDT network and pay. Your investment starts as soon as OxaPay confirms payment."
+        : "Choose amount and term, then buy from your wallet balance. Deposit in your wallet first if your balance is short."}</p>
       <div className="field">
         <label htmlFor={`amt-${project.id}`}>Amount in USD</label>
         <input id={`amt-${project.id}`} type="number" min="1" step="1" value={amount} onChange={(e) => setAmount(e.target.value)} />
@@ -347,7 +349,9 @@ export function InvestBox({ project, gatewayConfigured, balanceCents, onDone, en
           ))}
         </div>
       </div>
-      <NetworkSelect network={network} setNetwork={setNetwork} enableBep20={enableBep20} enableTrc20={enableTrc20} />
+      {gatewayConfigured ? (
+        <NetworkSelect network={network} setNetwork={setNetwork} enableBep20={enableBep20} enableTrc20={enableTrc20} />
+      ) : null}
       <p>Target return <b>{pct}%</b>. Target value at maturity <b>{fmtUsd(target)}</b>.</p>
       <p className="small muted">Target return is set by the admin for this project. It is not guaranteed and capital is at risk.</p>
       {msg ? <div className={msg.includes("started") ? "notice ok" : "notice bad"}>{msg}</div> : null}
@@ -355,10 +359,8 @@ export function InvestBox({ project, gatewayConfigured, balanceCents, onDone, en
         <button className="btn gold" style={{ width: "100%" }} disabled={busy !== ""} onClick={pay}>
           {busy === "pay" ? "Creating secure payment" : `Pay USDT ${network} and invest`}
         </button>
-      ) : (
-        <div className="notice info">Payment gateway is not configured yet. The admin needs to add the OxaPay merchant API key in admin settings.</div>
-      )}
-      {checkout ? <CheckoutPanel checkout={checkout} onPaid={onDone} /> : null}
+      ) : null}
+      {gatewayConfigured && checkout ? <CheckoutPanel checkout={checkout} onPaid={onDone} /> : null}
       {balanceCents !== undefined ? (
         <button className="btn light" style={{ width: "100%", marginTop: 10 }} disabled={busy !== ""} onClick={fromBalance}>
           {busy === "balance" ? "Starting investment" : `Invest from balance (${fmtUsd(balanceCents)} available)`}

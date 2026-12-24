@@ -7,8 +7,8 @@ import { emailConfig, otpEmail, sendEmail, EMAIL_PAUSED_MESSAGE } from "@/lib/em
 import { ADMIN_PATH } from "@/lib/adminPath";
 import { createOxapayInvoice, createOxapayWhiteLabel, fetchOxapayStatus } from "@/lib/oxapay";
 import {
-  addMonths, applyPaidPayment, audit, createWithdrawal, credit, findReferrer, fmtUsd,
-  emailVerificationRequired, issueEmailCode, notify, reverseCommissions, verifyEmailCode,
+  addMonths, applyPaidPayment, audit, createWithdrawal, credit, decideManualDeposit, findReferrer, fmtUsd,
+  emailVerificationRequired, gatewayCheckoutAvailable, issueEmailCode, notify, reverseCommissions, submitManualDeposit, validDepositAddress, verifyEmailCode,
   projectRaisedCents, runAutoInvest, startInvestment, uid, nowIso,
   TERMS, type Payment, type Project, type State, type Stock, type TermMonths, type User,
 } from "@/lib/core";
@@ -78,7 +78,7 @@ const ACTION_PERMISSION: Record<string, string> = {
   resetAccess: "clients", supportReply: "clients", supportClose: "clients", userRankingHide: "clients",
   balanceAdjust: "finance", settleInvestment: "finance", cancelInvestment: "finance",
   extendInvestment: "finance", withdrawalDecision: "finance", exchangeDecision: "finance",
-  paymentReview: "finance",
+  paymentReview: "finance", manualDepositDecision: "finance",
 };
 function checkAdminPermission(user: User, action: string) {
   if (user.role === "admin") return;
@@ -352,7 +352,7 @@ export async function POST(req: Request) {
       const payment = await updateState((s): Payment => {
         const me = needUser(s, meId);
         if (s.settings.maintenance) throw new Error("The platform is under maintenance. Please try again later.");
-        if (!s.settings.oxapayKeyEnc) throw new Error("Payment gateway is not configured yet. The admin needs to add the OxaPay merchant API key in admin settings.");
+        if (!gatewayCheckoutAvailable(s)) throw new Error("Secure checkout is switched off right now. Please deposit to your wallet and buy from balance.");
         if (network === "BEP20" && !s.settings.enableBep20) throw new Error("USDT BEP20 payments are switched off. Please choose USDT TRC20.");
         if (network === "TRC20" && !s.settings.enableTrc20) throw new Error("USDT TRC20 payments are switched off. Please choose USDT BEP20.");
         let projectId = "";
@@ -513,6 +513,19 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, withdrawalId: result.withdrawalId });
     }
 
+    if (action === "manualDepositSubmit") {
+      if (rateLimited(`mdep:${meId}`, 20, 3600e3)) return err("Too many deposit requests. Please wait and try again.", 429);
+      const deposit = await updateState((s) => {
+        const me = needUser(s, meId);
+        return submitManualDeposit(s, me, {
+          amountCents: cents(body.amountCents),
+          network: str(body.network, 20).toUpperCase(),
+          txHash: str(body.txHash, 200),
+        });
+      });
+      return NextResponse.json({ ok: true, depositId: deposit.id, status: deposit.status });
+    }
+
     // ---------- Client actions ----------
     const clientActions = ["investBalance", "updateProfile", "askQuestion", "toggleWatch",
       "autoInvestSave", "exchangeList", "exchangeBuy", "exchangeCancel", "markNotificationsRead", "supportCreate", "supportReplyClient"];
@@ -526,7 +539,7 @@ export async function POST(req: Request) {
             const amountCents = cents(body.amountCents);
             if (s.settings.requireKycInvest && me.kycStatus !== "approved") throw new Error("Identity verification must be approved before investing.");
             checkInvestable(s, project, amountCents, term(body.termMonths));
-            if (me.balanceCents < amountCents) throw new Error("Your balance is not enough. Please deposit first or pay with OxaPay.");
+            if (me.balanceCents < amountCents) throw new Error("Your balance is not enough. Please deposit to your wallet first, then buy from balance.");
             credit(s, me, -amountCents, "investment", project.id, `Invested in ${project.name}`);
             const inv = startInvestment(s, me, project, amountCents, term(body.termMonths), "balance");
             return { investmentId: inv.id };
@@ -848,6 +861,11 @@ export async function POST(req: Request) {
           log("investment_extend", `${inv.id} plus ${months} months`);
           return {};
         }
+        case "manualDepositDecision": {
+          const decision = str(body.decision, 20) === "reject" ? "reject" : "approve";
+          const deposit = decideManualDeposit(s, admin.email, str(body.depositId, 60), decision, str(body.note, 500));
+          return { depositId: deposit.id, status: deposit.status };
+        }
         case "paymentReview": {
           const pay = s.payments.find((x) => x.id === str(body.paymentId, 60));
           if (!pay) throw new Error("Payment not found.");
@@ -1003,6 +1021,18 @@ export async function POST(req: Request) {
           st.maintenance = Boolean(body.maintenance);
           st.requireKycWithdraw = Boolean(body.requireKycWithdraw);
           st.oxapaySandbox = Boolean(body.oxapaySandbox);
+          st.oxapayEnabled = Boolean(body.oxapayEnabled);
+          const manualBep20 = str(body.manualDepositBep20Address, 200);
+          const manualTrc20 = str(body.manualDepositTrc20Address, 200);
+          if (!validDepositAddress("BEP20", manualBep20)) {
+            throw new Error("Please enter a valid USDT BEP20 deposit wallet address starting with 0x, or leave it empty.");
+          }
+          if (!validDepositAddress("TRC20", manualTrc20)) {
+            throw new Error("Please enter a valid USDT TRC20 deposit wallet address starting with T, or leave it empty.");
+          }
+          st.manualDepositBep20Address = manualBep20;
+          st.manualDepositTrc20Address = manualTrc20;
+          st.manualDepositInstructions = str(body.manualDepositInstructions, 1000);
           st.minInvestmentCents = Math.max(0, cents(body.minInvestmentCents));
           st.referralEnabled = body.referralEnabled !== false;
           if (Array.isArray(body.referralRates)) {
@@ -1031,7 +1061,7 @@ export async function POST(req: Request) {
           if (key) { st.oxapayKeyEnc = encryptSecret(key); log("oxapay_key_set", "Merchant API key updated in admin settings."); }
           if (body.clearOxapayKey) { st.oxapayKeyEnc = ""; log("oxapay_key_clear", "Merchant API key removed."); }
           log("settings_save", st.siteName);
-          return { gatewayConfigured: Boolean(st.oxapayKeyEnc), emailConfigured: Boolean(st.resendKeyEnc && st.emailFrom), emailVerificationEnabled: st.emailVerificationEnabled };
+          return { gatewayEnabled: st.oxapayEnabled, gatewayConfigured: gatewayCheckoutAvailable(s), emailConfigured: Boolean(st.resendKeyEnc && st.emailFrom), emailVerificationEnabled: st.emailVerificationEnabled };
         }
         default:
           throw new Error("Unknown action.");
