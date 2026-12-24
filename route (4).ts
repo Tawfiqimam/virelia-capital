@@ -1,0 +1,22 @@
+import { NextResponse } from "next/server";
+import { currentUser } from "@/lib/server";
+
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  const { state, user } = await currentUser();
+  if (!user) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
+  const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = [
+    ["date", "type", "description", "amount_usd", "balance_after_usd"],
+    ...state.ledger.filter((l) => l.userId === user.id).map((l) => [
+      l.createdAt, l.type, l.note, (l.amountCents / 100).toFixed(2), (l.balanceAfterCents / 100).toFixed(2),
+    ]),
+  ];
+  return new Response(rows.map((r) => r.map(esc).join(",")).join("\n"), {
+    headers: {
+      "Content-Type": "text/csv",
+      "Content-Disposition": 'attachment; filename="virelia-statement.csv"',
+    },
+  });
+}
