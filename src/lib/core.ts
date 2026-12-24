@@ -323,14 +323,14 @@ const termReturns = (a: number, b: number, c: number, d: number, e: number, f: n
 export function seedState(): State {
   const t = nowIso();
   const proj = (p: Partial<Project> & Pick<Project, "name" | "company" | "ticker" | "sector" | "country">): Project => ({
-    id: uid("prj"), image: "/images/skyline.webp",
+    id: `prj_${p.ticker.toLowerCase()}`, image: "/images/skyline.webp",
     description: "A structured share project with a defined term, a published target return for every term and full tracking inside the client panel from the day payment is confirmed until settlement at maturity.",
     minCents: 100000, maxCents: 10000000, allocationCents: 50000000,
     returnsByTerm: termReturns(2, 4.2, 6.5, 9, 11.5, 14), enabledTerms: [1, 2, 3, 4, 5, 6], riskLevel: "Medium",
     featured: false, sortOrder: 100, status: "open", createdAt: t, ...p,
   });
   const stock = (ticker: string, company: string, exchange: string, sector: string, priceCents: number, changePct: number, points: number[]): Stock => ({
-    id: uid("stk"), ticker, company, exchange, sector, country: "United States",
+    id: `stk_${ticker.toLowerCase()}`, ticker, company, exchange, sector, country: "United States",
     priceCents, changePct, points, image: "", status: "open",
   });
   return {
@@ -406,13 +406,13 @@ export function seedState(): State {
     investments: [], payments: [], ledger: [], withdrawals: [], exchange: [], commissions: [], tickets: [], spotlights: [], partners: [], loginHistory: [],
     notifications: [], updates: [], questions: [], announcements: [],
     faqs: [
-      { id: uid("faq"), q: "How do I start investing?", a: "Create a client account, choose a share project, pick a term from 1 month to 6 months, then pay with OxaPay or invest from your balance. Your investment starts automatically once payment is confirmed." },
-      { id: uid("faq"), q: "Are returns guaranteed?", a: "No. Every project shows a target return set by the admin. Target returns are not guaranteed and investing involves risk, including possible loss of capital." },
-      { id: uid("faq"), q: "When do I receive my money back?", a: "At the end of your chosen term your investment enters the settlement queue. After admin approval, principal plus any approved return is credited to your balance, and you can request a withdrawal." },
-      { id: uid("faq"), q: "What are the market prices on this site?", a: "The stock market section is a professional watchlist. Prices are reference prices maintained by the admin and may differ from the live exchange price at the moment you view them. Listing a company does not imply any affiliation with that company." },
-      { id: uid("faq"), q: "How does the referral commission work?", a: "Every client receives a referral link and code. When a referred client investment is paid and activated, commission is credited to the direct referrer and to the next two upline levels at the rates published in the client panel. Commission appears in the ledger and in the team page." },
-      { id: uid("faq"), q: "What is the minimum investment?", a: "Share projects start from 1000 dollars unless the admin sets a different minimum on a project page. The project page always shows the exact minimum before you pay." },
-      { id: uid("faq"), q: "How do withdrawals work?", a: "Submit a withdrawal request from your wallet with your crypto wallet address. The admin reviews, approves and pays it manually, then records the transaction hash in your panel." },
+      { id: "faq_1", q: "How do I start investing?", a: "Create a client account, choose a share project, pick a term from 1 month to 6 months, then pay with OxaPay or invest from your balance. Your investment starts automatically once payment is confirmed." },
+      { id: "faq_2", q: "Are returns guaranteed?", a: "No. Every project shows a target return set by the admin. Target returns are not guaranteed and investing involves risk, including possible loss of capital." },
+      { id: "faq_3", q: "When do I receive my money back?", a: "At the end of your chosen term your investment enters the settlement queue. After admin approval, principal plus any approved return is credited to your balance, and you can request a withdrawal." },
+      { id: "faq_4", q: "What are the market prices on this site?", a: "The stock market section is a professional watchlist. Prices are reference prices maintained by the admin and may differ from the live exchange price at the moment you view them. Listing a company does not imply any affiliation with that company." },
+      { id: "faq_5", q: "How does the referral commission work?", a: "Every client receives a referral link and code. When a referred client investment is paid and activated, commission is credited to the direct referrer and to the next two upline levels at the rates published in the client panel. Commission appears in the ledger and in the team page." },
+      { id: "faq_6", q: "What is the minimum investment?", a: "Share projects start from 1000 dollars unless the admin sets a different minimum on a project page. The project page always shows the exact minimum before you pay." },
+      { id: "faq_7", q: "How do withdrawals work?", a: "Submit a withdrawal request from your wallet with your crypto wallet address. The admin reviews, approves and pays it manually, then records the transaction hash in your panel." },
     ],
     audit: [],
   };

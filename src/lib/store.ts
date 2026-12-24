@@ -69,11 +69,29 @@ async function pgSave(state: State, expectedVersion: number): Promise<boolean> {
   return (res.rowCount ?? 0) > 0;
 }
 
-async function blobLoad(): Promise<State> {
+async function blobRead(): Promise<State | null> {
   const result = await get(BLOB_PATH, { access: "private", useCache: false });
-  if (!result || result.statusCode !== 200) return seedState();
+  if (!result) return null;
+  if (result.statusCode !== 200) throw new Error("Platform storage could not be read. Please try again.");
   const text = await new Response(result.stream).text();
   return normalizeState(JSON.parse(text));
+}
+async function blobLoad(): Promise<State> {
+  const existing = await blobRead();
+  if (existing) return existing;
+  const seed = seedState();
+  try {
+    await put(BLOB_PATH, JSON.stringify(seed), {
+      access: "private", addRandomSuffix: false, allowOverwrite: false,
+      contentType: "application/json", cacheControlMaxAge: 0,
+    });
+    return seed;
+  } catch {
+    // A concurrent first request may have created the state file first.
+    const created = await blobRead();
+    if (created) return created;
+    throw new Error("Platform storage could not be initialised. Please try again.");
+  }
 }
 async function blobSave(state: State): Promise<void> {
   await put(BLOB_PATH, JSON.stringify(state), {

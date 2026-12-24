@@ -167,3 +167,15 @@ describe("referral commission chain", () => {
     expect(state.projects.every((p) => p.enabledTerms.every((t) => t >= 1 && t <= 6))).toBe(true);
   });
 });
+
+describe("stable seed identity", () => {
+  it("produces identical seed ids on every call and resolves a project by id", () => {
+    const a = seedState();
+    const b = seedState();
+    expect(b.projects.map((p) => p.id)).toEqual(a.projects.map((p) => p.id));
+    expect(b.stocks.map((s) => s.id)).toEqual(a.stocks.map((s) => s.id));
+    expect(b.faqs.map((f) => f.id)).toEqual(a.faqs.map((f) => f.id));
+    const first = a.projects[0];
+    expect(b.projects.find((p) => p.id === first.id)?.name).toBe(first.name);
+  });
+});
