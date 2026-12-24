@@ -8,7 +8,7 @@ import { ADMIN_PATH } from "@/lib/adminPath";
 import { createOxapayInvoice, createOxapayWhiteLabel, fetchOxapayStatus } from "@/lib/oxapay";
 import {
   addMonths, applyPaidPayment, audit, createWithdrawal, credit, decideManualDeposit, findReferrer, fmtUsd,
-  emailVerificationRequired, gatewayCheckoutAvailable, issueEmailCode, notify, reverseCommissions, submitManualDeposit, validDepositAddress, verifyEmailCode,
+  emailVerificationRequired, gatewayCheckoutAvailable, issueEmailCode, normalizeDepositAddress, notify, reverseCommissions, submitManualDeposit, validDepositAddress, verifyEmailCode,
   projectRaisedCents, runAutoInvest, startInvestment, uid, nowIso,
   TERMS, type Payment, type Project, type State, type Stock, type TermMonths, type User,
 } from "@/lib/core";
@@ -1022,8 +1022,8 @@ export async function POST(req: Request) {
           st.requireKycWithdraw = Boolean(body.requireKycWithdraw);
           st.oxapaySandbox = Boolean(body.oxapaySandbox);
           st.oxapayEnabled = Boolean(body.oxapayEnabled);
-          const manualBep20 = str(body.manualDepositBep20Address, 200);
-          const manualTrc20 = str(body.manualDepositTrc20Address, 200);
+          const manualBep20 = normalizeDepositAddress(str(body.manualDepositBep20Address, 200));
+          const manualTrc20 = normalizeDepositAddress(str(body.manualDepositTrc20Address, 200));
           if (!validDepositAddress("BEP20", manualBep20)) {
             throw new Error("Please enter a valid USDT BEP20 deposit wallet address starting with 0x, or leave it empty.");
           }

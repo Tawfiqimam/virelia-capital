@@ -3,8 +3,8 @@ import crypto from "node:crypto";
 process.env.APP_SECRET = "unit-test-secret";
 import {
   addMonths, applyPaidPayment, createWithdrawal, credit, decideManualDeposit, emailVerificationRequired, findReferrer, gatewayCheckoutAvailable, issueEmailCode,
-  monthlySchedule, normalizeState, seedState, startInvestment, submitManualDeposit, targetReturnCents,
-  transparencyStats, verifyEmailCode, type Payment, type User,
+  monthlySchedule, normalizeDepositAddress, normalizeState, seedState, startInvestment, submitManualDeposit, targetReturnCents,
+  transparencyStats, validDepositAddress, verifyEmailCode, type Payment, type User,
 } from "../src/lib/core";
 import { encryptSecret, decryptSecret, hashOtp, hashPassword, newOtpCode, newTotpSecret, strongPassword, totpCode, verifyOxapayHmac, verifyPassword, verifyTotp } from "../src/lib/security";
 
@@ -525,5 +525,44 @@ describe("manual deposit and gateway toggle", () => {
     expect(state.notifications.some((n) => n.title === "Deposit rejected" && n.body.includes("lower than submitted"))).toBe(true);
     expect(() => decideManualDeposit(state, "owner@example.com", deposit.id, "approve"))
       .toThrow(/already rejected/);
+  });
+});
+
+describe("settings deposit address save validation", () => {
+  it("accepts valid BEP20 and TRC20 addresses and empty fields", () => {
+    expect(validDepositAddress("BEP20", "0x" + "aB".repeat(20))).toBe(true);
+    expect(validDepositAddress("TRC20", "T" + "9".repeat(33))).toBe(true);
+    expect(validDepositAddress("BEP20", "")).toBe(true);
+    expect(validDepositAddress("TRC20", "   ")).toBe(true);
+  });
+  it("strips pasted spaces and line breaks before validating", () => {
+    const bep20 = "0x" + "1".repeat(40);
+    const trc20 = "T" + "2".repeat(33);
+    expect(normalizeDepositAddress(`  ${bep20.slice(0, 10)} ${bep20.slice(10)}\n`)).toBe(bep20);
+    expect(validDepositAddress("BEP20", ` ${bep20} `)).toBe(true);
+    expect(validDepositAddress("TRC20", `\n${trc20} `)).toBe(true);
+  });
+  it("rejects swapped or malformed network addresses", () => {
+    expect(validDepositAddress("BEP20", "T" + "2".repeat(33))).toBe(false);
+    expect(validDepositAddress("TRC20", "0x" + "1".repeat(40))).toBe(false);
+    expect(validDepositAddress("BEP20", "0x1234")).toBe(false);
+    expect(validDepositAddress("TRC20", "T1234")).toBe(false);
+  });
+  it("saved manual deposit settings survive state normalisation", () => {
+    const state = seedState();
+    state.settings.manualDepositBep20Address = "0x" + "3".repeat(40);
+    state.settings.manualDepositTrc20Address = "T" + "4".repeat(33);
+    state.settings.manualDepositInstructions = "Send then submit the hash.";
+    state.settings.minDepositCents = 10000;
+    state.settings.oxapayEnabled = false;
+    state.settings.emailVerificationEnabled = false;
+    state.settings.referralRates = [6, 3, 1];
+    const restored = normalizeState(JSON.parse(JSON.stringify(state)));
+    expect(restored.settings.manualDepositBep20Address).toBe(state.settings.manualDepositBep20Address);
+    expect(restored.settings.manualDepositTrc20Address).toBe(state.settings.manualDepositTrc20Address);
+    expect(restored.settings.manualDepositInstructions).toBe("Send then submit the hash.");
+    expect(restored.settings.minDepositCents).toBe(10000);
+    expect(restored.settings.oxapayEnabled).toBe(false);
+    expect(restored.settings.referralRates).toEqual([6, 3, 1]);
   });
 });

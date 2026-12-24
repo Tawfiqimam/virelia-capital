@@ -25,10 +25,10 @@ export default function AdminPanel() {
   }, []);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load(); }, [load]);
-  async function run(fn: () => Promise<unknown>, ok: string) {
+  async function run(fn: () => Promise<unknown>, ok: string): Promise<boolean> {
     setMsg("");
-    try { await fn(); setMsg(ok); await load(); }
-    catch (e) { setMsg(e instanceof Error ? e.message : "Action failed."); }
+    try { await fn(); setMsg(ok); await load(); return true; }
+    catch (e) { setMsg(e instanceof Error ? e.message : "Action failed."); return false; }
   }
   if (!pub) return <section className="section ownerpanel"><div className="wrap"><p className="muted">Loading admin panel.</p></div></section>;
   if (!data) {
@@ -375,7 +375,7 @@ export default function AdminPanel() {
           {tab === "Referrals" && <ReferralsAdmin data={data} />}
           {tab === "Support" && <SupportAdmin data={data} run={run} />}
           {tab === "Content" && <ContentAdmin data={data} run={run} />}
-          {tab === "Settings" && <SettingsAdmin data={data} run={run} />}
+          {tab === "Settings" && <SettingsAdmin data={data} run={run} load={load} />}
 
           {tab === "Audit Log" && (
             <div className="tablewrap"><table>
@@ -797,7 +797,7 @@ function ContentAdmin({ data, run }: Any) {
   );
 }
 
-function SettingsAdmin({ data, run }: Any) {
+function SettingsAdmin({ data, run, load }: Any) {
   const s = data.settings;
   const [form, setForm] = useState<Any>({
     siteName: s.siteName, logoText: s.logoText, tagline: s.tagline, heroTitle: s.heroTitle,
@@ -825,7 +825,43 @@ function SettingsAdmin({ data, run }: Any) {
     legalPages: s.legalPages || { terms: "", privacy: "", risk: "" },
   });
   const [sub, setSub] = useState<Any>({ name: "", email: "", password: "", permissions: [] as string[] });
-  const set = (k: string, v: unknown) => setForm({ ...form, [k]: v });
+  const [saving, setSaving] = useState(false);
+  const [saveNote, setSaveNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const set = (k: string, v: unknown) => setForm((f: Any) => ({ ...f, [k]: v }));
+  async function saveAll() {
+    if (saving) return;
+    const bep20 = String(form.manualDepositBep20Address || "").replace(/\s+/g, "");
+    const trc20 = String(form.manualDepositTrc20Address || "").replace(/\s+/g, "");
+    const fail = (text: string, fieldId: string) => {
+      setSaveNote({ ok: false, text });
+      document.getElementById(fieldId)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      document.getElementById(fieldId)?.focus();
+    };
+    if (bep20 && !/^0x[0-9a-fA-F]{40}$/.test(bep20)) {
+      fail("USDT BEP20 deposit wallet address is not valid. It must start with 0x and have 42 characters, or leave the field empty.", "manual-bep20-address");
+      return;
+    }
+    if (trc20 && !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(trc20)) {
+      fail("USDT TRC20 deposit wallet address is not valid. It must start with T and have 34 characters, or leave the field empty.", "manual-trc20-address");
+      return;
+    }
+    if (form.emailFrom && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(form.emailFrom).replace(/^.*<([^>]+)>.*$/, "$1").trim())) {
+      fail("Sender email address is not valid. Check the Email verification card.", "sender-email-address");
+      return;
+    }
+    setSaving(true);
+    setSaveNote(null);
+    try {
+      await api("saveSettings", settingsPayload({ ...form, manualDepositBep20Address: bep20, manualDepositTrc20Address: trc20 }, false));
+      setForm((f: Any) => ({ ...f, oxapayKey: "", resendKey: "", manualDepositBep20Address: bep20, manualDepositTrc20Address: trc20 }));
+      await load();
+      setSaveNote({ ok: true, text: "Settings saved successfully. Manual deposit addresses and toggles are now live." });
+    } catch (e) {
+      setSaveNote({ ok: false, text: e instanceof Error ? e.message : "Settings could not be saved. Please try again." });
+    } finally {
+      setSaving(false);
+    }
+  }
   return (
     <div className="grid grid2" style={{ alignItems: "start" }}>
       <div className="card">
@@ -917,7 +953,7 @@ function SettingsAdmin({ data, run }: Any) {
             <p className="small muted">Account opening stays paused until the key and sender address are saved. Use a sender address on a domain verified in your Resend account.</p>
           ) : null}
           <div className="field"><label>Sender email address</label>
-            <input type="email" value={form.emailFrom} onChange={(e) => set("emailFrom", e.target.value)}
+            <input id="sender-email-address" type="email" value={form.emailFrom} onChange={(e) => set("emailFrom", e.target.value)}
               placeholder="support@yourcompany.com" autoComplete="off" /></div>
           <div className="field"><label>Resend API key</label>
             <input type="password" value={form.resendKey} onChange={(e) => set("resendKey", e.target.value)} autoComplete="off"
@@ -950,10 +986,10 @@ function SettingsAdmin({ data, run }: Any) {
             </span>
           </p>
           <div className="field"><label>USDT BEP20 deposit wallet address</label>
-            <input value={form.manualDepositBep20Address} onChange={(e) => set("manualDepositBep20Address", e.target.value.trim())}
+            <input id="manual-bep20-address" value={form.manualDepositBep20Address} onChange={(e) => set("manualDepositBep20Address", e.target.value)}
               placeholder="Paste your BEP20 wallet address starting with 0x" autoComplete="off" spellCheck={false} /></div>
           <div className="field"><label>USDT TRC20 deposit wallet address</label>
-            <input value={form.manualDepositTrc20Address} onChange={(e) => set("manualDepositTrc20Address", e.target.value.trim())}
+            <input id="manual-trc20-address" value={form.manualDepositTrc20Address} onChange={(e) => set("manualDepositTrc20Address", e.target.value)}
               placeholder="Paste your TRC20 wallet address starting with T" autoComplete="off" spellCheck={false} /></div>
           <div className="field"><label>Minimum deposit USD</label>
             <input type="number" value={form.minDeposit} onChange={(e) => set("minDeposit", e.target.value)} />
@@ -961,7 +997,11 @@ function SettingsAdmin({ data, run }: Any) {
           <div className="field"><label>Deposit instruction text for clients</label>
             <textarea rows={3} value={form.manualDepositInstructions}
               onChange={(e) => set("manualDepositInstructions", e.target.value)} /></div>
-          <p className="small muted">Save all settings to apply. Check the address and network carefully before saving. Clients send real funds to this address.</p>
+          <p className="small muted">Check the address and network carefully before saving. Clients send real funds to this address.</p>
+          <button type="button" className="btn gold" disabled={saving} onClick={saveAll}>
+            {saving ? "Saving settings" : "Save manual deposit settings"}
+          </button>
+          {saveNote ? <div className={saveNote.ok ? "notice ok" : "notice bad"} style={{ marginTop: 14 }} role="status">{saveNote.text}</div> : null}
         </div>
         <div className="card" style={{ marginBottom: 20 }}>
           <h3>OxaPay payment gateway</h3>
@@ -1108,11 +1148,15 @@ function SettingsAdmin({ data, run }: Any) {
           </div>
         ))}
       </div>
-      <div className="row">
-        <button className="btn gold" onClick={() => run(async () => {
-          await api("saveSettings", settingsPayload(form, false));
-          set("oxapayKey", ""); set("resendKey", "");
-        }, "Settings saved. The website now uses the updated brand, rules and payment configuration.")}>Save all settings</button>
+      <div className="settingsavebar">
+        <div>
+          <b>Settings</b>
+          <span className="small muted"> Press save after any change on this page.</span>
+          {saveNote ? <div className={saveNote.ok ? "notice ok" : "notice bad"} style={{ margin: "10px 0 0" }} role="status">{saveNote.text}</div> : null}
+        </div>
+        <button type="button" className="btn gold" disabled={saving} onClick={saveAll}>
+          {saving ? "Saving settings" : "Save all settings"}
+        </button>
       </div>
     </div>
   );

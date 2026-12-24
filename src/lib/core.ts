@@ -667,8 +667,13 @@ export function manualDepositAddress(state: State, network: string): string {
     : (state.settings.manualDepositBep20Address || "").trim();
 }
 
+/** Pasted wallet addresses often carry spaces or line breaks. Strip them all. */
+export function normalizeDepositAddress(address: string): string {
+  return String(address || "").replace(/\s+/g, "");
+}
+
 export function validDepositAddress(network: string, address: string): boolean {
-  const value = address.trim();
+  const value = normalizeDepositAddress(address);
   if (!value) return true;
   return network === "TRC20" ? /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(value) : /^0x[0-9a-fA-F]{40}$/.test(value);
 }
