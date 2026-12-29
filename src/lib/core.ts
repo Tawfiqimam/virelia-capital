@@ -130,6 +130,7 @@ export interface State {
   announcements: Announcement[]; faqs: Faq[]; audit: AuditEntry[]; commissions: Commission[]; tickets: SupportTicket[]; spotlights: InvestorSpotlight[]; partners: PartnerCompany[];
   loginHistory: { id: string; userId: string; email: string; ip: string; success: boolean; at: string }[];
   sessions: Session[]; emailCodes: EmailCode[];
+  ownerRecovery: { usedAt: string; attempts: number; lockedUntil: string };
 }
 
 export const uid = (p: string) =>
@@ -233,7 +234,7 @@ export function payReferralCommissions(state: State, investor: User, investment:
       state.commissions.unshift(commission);
       credit(state, earner, amountCents, "referral_commission", investment.id,
         `Level ${level} commission at ${ratePct}% from ${investor.email} investment ${investment.id}`);
-      notify(state, earner.id, "Invite commission credited",
+      notify(state, earner.id, "Partnership commission credited",
         `${fmtUsd(amountCents)} level ${level} commission was credited to your balance.`);
     }
     uplineId = earner.referredBy;
@@ -250,7 +251,7 @@ export function reverseCommissions(state: State, investment: Investment) {
     if (!earner) continue;
     credit(state, earner, -commission.amountCents, "commission_reversal", investment.id,
       `Level ${commission.level} commission reversed because investment ${investment.id} was cancelled`);
-    notify(state, earner.id, "Invite commission reversed",
+    notify(state, earner.id, "Partnership commission reversed",
       `${fmtUsd(commission.amountCents)} level ${commission.level} commission was reversed because the source investment was cancelled.`);
     if (earner.balanceCents < 0) {
       audit(state, "system", "commission_reversal_shortfall",
@@ -315,7 +316,8 @@ export function clubTierFor(state: State, userId: string): string {
     .filter((i) => i.userId === userId && i.status !== "cancelled")
     .reduce((s, i) => s + i.amountCents, 0);
   const tiers = [...state.settings.clubTiers].sort((a, b) => b.minInvestedCents - a.minInvestedCents);
-  return tiers.find((t) => total >= t.minInvestedCents)?.name || "Member";
+  const name = tiers.find((t) => total >= t.minInvestedCents)?.name || "Member";
+  return ({ "Silver Club": "Partner", "Gold Club": "Elite Partner", "Platinum Club": "Premier Partner" } as Record<string, string>)[name] || name;
 }
 
 /** Transparency numbers: only real platform data, nothing invented. */
@@ -366,9 +368,9 @@ export function seedState(): State {
       referralEnabled: true, referralRates: [5, 3, 2], referralMinInvestmentCents: 100000,
       clubTiers: [
         { name: "Member", minInvestedCents: 0 },
-        { name: "Silver Club", minInvestedCents: 500000 },
-        { name: "Gold Club", minInvestedCents: 2500000 },
-        { name: "Platinum Club", minInvestedCents: 10000000 },
+        { name: "Partner", minInvestedCents: 500000 },
+        { name: "Elite Partner", minInvestedCents: 2500000 },
+        { name: "Premier Partner", minInvestedCents: 10000000 },
       ],
       aboutText: "We connect clients with share projects across real estate, healthcare, hospitality and selected global sectors. Every project publishes its company, country, risk level and target return for each term before capital is committed, and every transfer, investment and settlement is recorded inside the client panel.",
       howSteps: [
@@ -382,12 +384,13 @@ export function seedState(): State {
       sectors: ["Real Estate", "Healthcare", "Hospitality", "Energy", "Technology", "Finance", "Agriculture"],
       registrationEnabled: true, requireKycInvest: false, rankingEnabled: true, rankingLimit: 10,
       legalPages: {
-        terms: "## Account\nYou must provide accurate information when you open a client account and keep your profile current. You are responsible for activity under your account and for keeping your password private.\n\n## Investments\nWhen you invest in a share project you choose the amount and a term from the options published on the project page. The term begins on the day your investment is confirmed or the day balance is committed. The target return is an objective and is not guaranteed. At maturity our team approves the payout amount to your balance.\n\n## Transfers and balance\nDeposits and investment transfers are confirmed through secure checkout inside your client panel. Balance is credited only after your transfer is confirmed. Every balance movement is recorded in your ledger.\n\n## Withdrawals\nYou may request withdrawal of available balance to a digital wallet address you control. Our team reviews each request and completes approved withdrawals manually, recording the transaction reference in your panel.\n\n## Invite commission\nCommission is credited under the published rates when an invited client investment is paid and activated, up to 3 levels. Commission can be reversed when the source investment is cancelled or refunded.",
+        terms: "## Account\nYou must provide accurate information when you open a client account and keep your profile current. You are responsible for activity under your account and for keeping your password private.\n\n## Investments\nWhen you invest in a share project you choose the amount and a term from the options published on the project page. The term begins on the day your investment is confirmed or the day balance is committed. The target return is an objective and is not guaranteed. At maturity our team approves the payout amount to your balance.\n\n## Transfers and balance\nDeposits and investment transfers are confirmed through secure checkout inside your client panel. Balance is credited only after your transfer is confirmed. Every balance movement is recorded in your ledger.\n\n## Withdrawals\nYou may request withdrawal of available balance to a digital wallet address you control. Our team reviews each request and completes approved withdrawals manually, recording the transaction reference in your panel.\n\n## Partnership commission\nCommission is credited under the published rates when an invited client investment is paid and activated, across three partnership circles. Commission can be reversed when the source investment is cancelled or refunded.",
         privacy: "## Information we collect\nAccount information such as your name, email address, country, phone number, wallet address and identity details you choose to submit for verification. Platform records such as deposits, investments, ledger entries, withdrawal requests, support messages and sign in sessions needed to operate your account securely.\n\n## How information is used\nInformation is used to operate your account, process secure transfers, settle investments, review withdrawals, answer support messages, prevent fraud and meet legal obligations.\n\n## Security\nPasswords are stored as strong one way hashes. Sessions use protected cookies. Checkout credentials are stored encrypted on the server and is never shown in full in the browser.\n\n## Sharing\nPersonal information is not sold. It is shared only with service providers needed to run the platform or when disclosure is required by law.\n\n## Your choices\nYou can update your profile in the client panel at any time. For access, correction or deletion requests, contact support.",
         risk: "## Capital is at risk\nInvestments involve risk. The value of a share project can fall and you may receive back less than the amount you invested. Only invest money you can afford to commit for the full term you choose.\n\n## Target returns are not guaranteed\nEach project publishes a target return for every term. A target is an objective based on the project plan. It is not a promise and not a guaranteed payout. At maturity our team reviews the project result and approves the settlement amount.\n\n## Liquidity and term commitment\nCapital committed to a project is normally held until the end of the chosen term. Early exit is not promised. The internal Exchange allows a client to list an active investment for transfer, and ownership moves only after team review. A buyer may not be found.\n\n## Transfer safety\nFollow the instructions shown inside your client panel exactly and send the exact amount shown. Sending to the wrong address can lose funds permanently. Balance is credited only after your transfer is confirmed.\n\n## Market reference prices\nThe stock market section is a watchlist with reference prices maintained by our team. Company names are shown for market reference only and do not imply affiliation or endorsement.\n\n## Regulation and advice\nNothing on this website is personal investment advice or a recommendation for your individual circumstances. You are responsible for confirming that using this platform is lawful where you live.",
       },
     },
     users: [], sessions: [], emailCodes: [],
+    ownerRecovery: { usedAt: "", attempts: 0, lockedUntil: "" },
     projects: [
       proj({ name: "Meridian Tower Residences", company: "Meridian Property Trust", ticker: "MTR", sector: "Real Estate", country: "United Kingdom", image: "/images/residence.webp", featured: true, riskLevel: "Low", returnsByTerm: termReturns(1.8, 3.8, 5.8, 8, 10.4, 13),
         description: "Premium residential tower in a prime city district with long lease corporate tenants and professional building management. Capital funds acquisition and phased refurbishment of income producing units. Rental income is collected monthly and reported to investors through project updates." }),
@@ -428,7 +431,7 @@ export function seedState(): State {
       { id: "faq_2", q: "Are returns guaranteed?", a: "No. Every project shows a target return set by our team. Target returns are not guaranteed and investing involves risk, including possible loss of capital." },
       { id: "faq_3", q: "When do I receive my money back?", a: "At the end of your chosen term your investment enters the settlement queue. After team review, principal plus any approved return is credited to your balance, and you can request a withdrawal." },
       { id: "faq_4", q: "What are the market prices on this site?", a: "The stock market section is a professional watchlist. Prices are reference prices maintained by our team and may differ from the live exchange price at the moment you view them. Listing a company does not imply any affiliation with that company." },
-      { id: "faq_5", q: "How does the invite commission work?", a: "Every client receives an invite link and code. When an invited client investment is paid and activated, commission is credited to the direct inviter and to the next two levels above at the rates published in the client panel. Commission appears in the ledger and in the team page." },
+      { id: "faq_5", q: "How does the partnership commission work?", a: "Every client receives an invitation link and code. When an invited client investment is paid and activated, partnership commission is credited to the direct partner and to the next two partnership circles above at the rates published in the client panel. Commission appears in the ledger and in the team page." },
       { id: "faq_6", q: "What is the minimum investment?", a: "Share projects start from 1000 dollars unless our team sets a different minimum on a project page. The project page always shows the exact minimum before you confirm." },
       { id: "faq_7", q: "How do withdrawals work?", a: "Submit a withdrawal request from your wallet with your crypto wallet address and your authenticator code. When email verification is switched on, a code sent to your email is also required. Our team reviews, approves and completes it manually, then records the transaction reference in your panel." },
     ],
@@ -466,6 +469,12 @@ export function normalizeState(raw: unknown): State {
     if (!u.referralCode) u.referralCode = deriveReferralCode(s, u);
   }
   if (s.settings.resendKeyEnc === undefined) s.settings.resendKeyEnc = "";
+  if (!s.ownerRecovery || typeof s.ownerRecovery !== "object") {
+    s.ownerRecovery = { usedAt: "", attempts: 0, lockedUntil: "" };
+  }
+  s.ownerRecovery.usedAt = s.ownerRecovery.usedAt || "";
+  s.ownerRecovery.attempts = Number(s.ownerRecovery.attempts) || 0;
+  s.ownerRecovery.lockedUntil = s.ownerRecovery.lockedUntil || "";
   if (s.settings.emailFrom === undefined) s.settings.emailFrom = "";
   if (s.settings.emailVerificationEnabled === undefined) s.settings.emailVerificationEnabled = false;
   if (s.settings.oxapayEnabled === undefined) s.settings.oxapayEnabled = false;

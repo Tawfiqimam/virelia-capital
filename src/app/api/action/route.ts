@@ -6,6 +6,7 @@ import { decryptSecret, encryptSecret, hashOtp, hashPassword, hashToken, newOtpC
 import { emailConfig, otpEmail, sendEmail, EMAIL_PAUSED_MESSAGE } from "@/lib/email";
 import { ADMIN_PATH } from "@/lib/adminPath";
 import { createOxapayInvoice, createOxapayWhiteLabel, fetchOxapayStatus } from "@/lib/oxapay";
+import { applyOwnerRecovery } from "@/lib/ownerRecovery";
 import {
   addMonths, applyPaidPayment, audit, createWithdrawal, credit, decideManualDeposit, findReferrer, fmtUsd,
   emailVerificationRequired, gatewayCheckoutAvailable, issueEmailCode, normalizeDepositAddress, notify, reverseCommissions, submitManualDeposit, validDepositAddress, verifyEmailCode,
@@ -135,7 +136,7 @@ export async function POST(req: Request) {
         if (!strongPassword(password)) return err("Password must be at least 10 characters and include letters and numbers.");
         const refInput = str(body.referralCode, 300);
         const referrer = refInput ? findReferrer(state, refInput) : undefined;
-        if (refInput && !referrer) return err("The invite code was not found. Please check the code or leave it empty.");
+        if (refInput && !referrer) return err("The invitation code was not found. Please check the code or leave it empty.");
         pending = { name, passHash: hashPassword(password), referredBy: referrer?.id || "" };
       } else {
         const existing = state.emailCodes.find((c) => c.purpose === "register" && c.email === email && !c.usedAt);
@@ -212,7 +213,7 @@ export async function POST(req: Request) {
       if (!strongPassword(password)) return err("Password must be at least 10 characters and include letters and numbers.");
       const refInput = str(body.referralCode, 300);
       const referrer = refInput ? findReferrer(state, refInput) : undefined;
-      if (refInput && !referrer) return err("The invite code was not found. Please check the code or leave it empty.");
+      if (refInput && !referrer) return err("The invitation code was not found. Please check the code or leave it empty.");
       const created = await updateState((s): { id?: string; error?: string } => {
         if (emailVerificationRequired(s)) return { error: "Please verify the code sent to your email to complete account opening." };
         if (!s.settings.registrationEnabled) return { error: "New account registration is currently switched off. Please contact support." };
@@ -229,6 +230,17 @@ export async function POST(req: Request) {
       if (created.error || !created.id) return err(created.error || "Account could not be created.", 400);
       await startSession(created.id);
       return NextResponse.json({ ok: true, role: "client" });
+    }
+    if (action === "ownerRecovery") {
+      if (rateLimited(`recovery:${ip}`, 10, 3600e3)) return err("Too many attempts. Please wait and try again.", 429);
+      const result = await updateState((s) => applyOwnerRecovery(s, {
+        code: str(body.code, 80),
+        email: str(body.email, 120),
+        newPassword: str(body.newPassword, 200),
+        confirmPassword: str(body.confirmPassword, 200),
+      }));
+      if (!result.ok) return err(result.error, result.status);
+      return NextResponse.json({ ok: true, redirectTo: ADMIN_PATH });
     }
     if (action === "adminSetup") {
       if (rateLimited(`auth:${ip}`, 20, 3600e3)) return err("Too many attempts. Please wait and try again.", 429);

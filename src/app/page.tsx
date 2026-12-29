@@ -71,7 +71,7 @@ export default async function HomePage() {
       <section className="counterband">
         <div className="wrap countergrid">
           <Reveal><div className="counter"><b><CountUp value={pub.stats.activeProjects} /></b><span>Open share projects</span><p>Across {sectors} sectors with clear terms</p></div></Reveal>
-          <Reveal delay={90}><div className="counter"><b><CountUp value={pub.stats.registeredClients} /></b><span>Registered investors</span><p>{pub.stats.registeredClients > 0 ? "Growing through invite teams" : "Be among the first investors"}</p></div></Reveal>
+          <Reveal delay={90}><div className="counter"><b><CountUp value={pub.stats.registeredClients} /></b><span>Registered investors</span><p>{pub.stats.registeredClients > 0 ? "Growing through invitation teams" : "Be among the first investors"}</p></div></Reveal>
           <Reveal delay={180}><div className="counter"><b><CountUp value={pub.stocks.length} /></b><span>Market listings</span><p>Leading companies in the terminal</p></div></Reveal>
           <Reveal delay={270}><div className="counter"><b><CountUp value={pub.stats.totalInvestedCents} money /></b><span>Total invested</span><p>Recorded live on the platform</p></div></Reveal>
         </div>
@@ -187,7 +187,7 @@ export default async function HomePage() {
                 </div>
                 {pub.topInvestors.length > 3 ? (
                   <div className="tablewrap" style={{ marginTop: 20 }}><table>
-                    <thead><tr><th>Rank</th><th>Investor</th><th>Country</th><th>Club tier</th><th>Total invested</th></tr></thead>
+                    <thead><tr><th>Rank</th><th>Investor</th><th>Country</th><th>Membership</th><th>Total invested</th></tr></thead>
                     <tbody>{pub.topInvestors.slice(3).map((r) => (
                       <tr key={r.rank}><td><b>{r.rank}</b></td><td><b>{r.displayName}</b></td>
                         <td>{r.country || "Global"}</td><td><span className="badge goldb">{r.tier}</span></td><td>{fmtUsd(r.totalCents)}</td></tr>
@@ -275,8 +275,8 @@ export default async function HomePage() {
           <div className="card" style={{ padding: 0, overflow: "hidden" }}>
             <img src="/images/tower.jpg" alt="Financial district tower at night" style={{ width: "100%", height: 300, objectFit: "cover", display: "block" }} />
             <div style={{ padding: 24 }}>
-              <h3>Investor Club</h3>
-              <p className="muted">Your club tier rises with your total invested amount across the platform.</p>
+              <h3>Membership benefits</h3>
+              <p className="muted">Your membership rises with your total invested amount across the platform.</p>
               <div className="row">
                 {s.clubTiers.map((t) => <span className="badge goldb" key={t.name}>{t.name} from {fmtUsd(t.minInvestedCents)}</span>)}
               </div>

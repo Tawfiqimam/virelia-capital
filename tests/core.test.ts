@@ -6,6 +6,7 @@ import {
   monthlySchedule, normalizeDepositAddress, normalizeState, seedState, startInvestment, submitManualDeposit, targetReturnCents,
   transparencyStats, validDepositAddress, verifyEmailCode, type Payment, type User,
 } from "../src/lib/core";
+import { applyOwnerRecovery } from "../src/lib/ownerRecovery";
 import { encryptSecret, decryptSecret, hashOtp, hashPassword, newOtpCode, newTotpSecret, strongPassword, totpCode, verifyOxapayHmac, verifyPassword, verifyTotp } from "../src/lib/security";
 
 function client(state: ReturnType<typeof seedState>): User {
@@ -564,5 +565,71 @@ describe("settings deposit address save validation", () => {
     expect(restored.settings.minDepositCents).toBe(10000);
     expect(restored.settings.oxapayEnabled).toBe(false);
     expect(restored.settings.referralRates).toEqual([6, 3, 1]);
+  });
+});
+
+describe("owner password recovery", () => {
+  const testCode = "VC-TEST-CODE-ONLY";
+  const config = {
+    codeHash: crypto.createHash("sha256").update(testCode.replace(/-/g, "")).digest("hex"),
+    expiresAt: "2030-01-01T00:00:00.000Z",
+    maxAttempts: 5,
+    lockMinutes: 15,
+  };
+  function ownerState() {
+    const state = seedState();
+    const owner = client(state);
+    owner.role = "admin";
+    owner.email = "owner@example.com";
+    owner.passHash = hashPassword("OldPassword123");
+    state.sessions.push(
+      { tokenHash: "owner-session", userId: owner.id, expiresAt: "2030-01-01T00:00:00.000Z" },
+      { tokenHash: "client-session", userId: "someone-else", expiresAt: "2030-01-01T00:00:00.000Z" },
+    );
+    return { state, owner };
+  }
+  const good = { code: testCode, email: "owner@example.com", newPassword: "NewPassword456", confirmPassword: "NewPassword456" };
+
+  it("resets once, invalidates owner sessions and new password verifies", () => {
+    const { state, owner } = ownerState();
+    expect(applyOwnerRecovery(state, good, new Date("2029-01-01T00:00:00Z"), config).ok).toBe(true);
+    expect(verifyPassword("NewPassword456", owner.passHash)).toBe(true);
+    expect(verifyPassword("OldPassword123", owner.passHash)).toBe(false);
+    expect(state.sessions.map((x) => x.tokenHash)).toEqual(["client-session"]);
+    expect(state.ownerRecovery.usedAt).not.toBe("");
+    expect(state.audit[0].action).toBe("owner_password_recovery");
+    expect(JSON.stringify(state.audit)).not.toContain(testCode);
+  });
+  it("blocks reuse after success", () => {
+    const { state } = ownerState();
+    expect(applyOwnerRecovery(state, good, new Date("2029-01-01T00:00:00Z"), config).ok).toBe(true);
+    const again = applyOwnerRecovery(state, good, new Date("2029-01-01T00:01:00Z"), config);
+    expect(again.ok).toBe(false);
+    if (!again.ok) expect(again.error).toContain("already been used");
+  });
+  it("blocks wrong code and wrong email without changing password", () => {
+    const { state, owner } = ownerState();
+    const before = owner.passHash;
+    expect(applyOwnerRecovery(state, { ...good, code: "VC-WRONG-CODE" }, new Date("2029-01-01T00:00:00Z"), config).ok).toBe(false);
+    expect(applyOwnerRecovery(state, { ...good, email: "other@example.com" }, new Date("2029-01-01T00:00:00Z"), config).ok).toBe(false);
+    expect(owner.passHash).toBe(before);
+    expect(state.ownerRecovery.attempts).toBe(2);
+  });
+  it("blocks expired code", () => {
+    const { state, owner } = ownerState();
+    const before = owner.passHash;
+    const result = applyOwnerRecovery(state, good, new Date("2030-01-01T00:00:01Z"), config);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("expired");
+    expect(owner.passHash).toBe(before);
+  });
+  it("locks after repeated wrong codes", () => {
+    const { state } = ownerState();
+    for (let i = 0; i < 5; i++) {
+      applyOwnerRecovery(state, { ...good, code: "VC-WRONG-CODE" }, new Date("2029-01-01T00:00:00Z"), config);
+    }
+    const locked = applyOwnerRecovery(state, good, new Date("2029-01-01T00:01:00Z"), config);
+    expect(locked.ok).toBe(false);
+    if (!locked.ok) expect(locked.status).toBe(429);
   });
 });

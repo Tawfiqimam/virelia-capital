@@ -54,10 +54,10 @@ export default function CalculatorPage() {
               </div>
             </div>
             <div className="statgrid">
-              <div className="statbox" style={{ background: "#f0f5fb" }}><b style={{ color: "var(--navy)" }}>{pct}%</b><span style={{ color: "var(--muted)" }}>Target return for term</span></div>
-              <div className="statbox" style={{ background: "#f0f5fb" }}><b style={{ color: "var(--navy)" }}>{fmtUsd(amountCents + expected)}</b><span style={{ color: "var(--muted)" }}>Target value at maturity</span></div>
-              <div className="statbox" style={{ background: "#f0f5fb" }}><b style={{ color: "var(--navy)" }}>{fmtUsd(expected)}</b><span style={{ color: "var(--muted)" }}>Expected return amount</span></div>
-              <div className="statbox" style={{ background: "#f0f5fb" }}><b style={{ color: "var(--navy)" }}>{fmtUsd(monthly)}</b><span style={{ color: "var(--muted)" }}>Expected monthly share</span></div>
+              <div className="statbox" ><b>{pct}%</b><span>Target return for term</span></div>
+              <div className="statbox" ><b>{fmtUsd(amountCents + expected)}</b><span>Target value at maturity</span></div>
+              <div className="statbox" ><b>{fmtUsd(expected)}</b><span>Expected return amount</span></div>
+              <div className="statbox" ><b>{fmtUsd(monthly)}</b><span>Expected monthly share</span></div>
             </div>
             <p className="small muted" style={{ marginTop: 16 }}>
               This is a target calculation only. Returns are not guaranteed, settlement requires team review at maturity and capital is at risk.

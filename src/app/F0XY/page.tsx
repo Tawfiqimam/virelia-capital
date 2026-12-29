@@ -4,7 +4,7 @@ import QRCode from "qrcode";
 import { api, AreaChart, BarChart, fmtDate, fmtUsd, LogoMark } from "@/components/ui";
 
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-const TABS = ["Overview", "Projects", "Stocks", "Users", "Investments", "Deposits", "Payments", "Withdrawals", "Exchange", "Invites", "Support", "Content", "Settings", "Audit Log"];
+const TABS = ["Overview", "Projects", "Stocks", "Users", "Investments", "Deposits", "Payments", "Withdrawals", "Exchange", "Partnership", "Support", "Content", "Settings", "Audit Log"];
 const dollars = (cents: number) => String((cents || 0) / 100);
 const toCents = (v: string) => Math.round(Number(v || 0) * 100);
 
@@ -14,6 +14,9 @@ export default function AdminPanel() {
   const [tab, setTab] = useState("Overview");
   const [msg, setMsg] = useState("");
   const [auth, setAuth] = useState({ name: "", email: "", password: "" });
+  const [recovery, setRecovery] = useState(false);
+  const [rec, setRec] = useState({ code: "", email: "", newPassword: "", confirmPassword: "" });
+  const [recDone, setRecDone] = useState(false);
   const [navSearch, setNavSearch] = useState("");
   const [userSearch, setUserSearch] = useState("");
   const [investmentSearch, setInvestmentSearch] = useState("");
@@ -45,16 +48,43 @@ export default function AdminPanel() {
               : "Sign in with the owner admin account to manage projects, stocks, clients, payments and settings."}
           </p>
           {pub.storage === "none" ? <div className="notice bad">Storage is not connected yet. Connect Postgres or a private Vercel Blob store, redeploy, then return here.</div> : null}
-          {setup ? <div className="field"><label>Owner name</label><input value={auth.name} onChange={(e) => setAuth({ ...auth, name: e.target.value })} /></div> : null}
-          <div className="field"><label>Email address</label><input type="email" value={auth.email} onChange={(e) => setAuth({ ...auth, email: e.target.value })} /></div>
-          <div className="field"><label>Password</label><input type="password" value={auth.password} onChange={(e) => setAuth({ ...auth, password: e.target.value })} /></div>
-          {msg ? <div className="notice bad">{msg}</div> : null}
-          <button className="btn gold" style={{ width: "100%" }} onClick={async () => {
-            try {
-              await api(setup ? "adminSetup" : "login", auth);
-              await load();
-            } catch (e) { setMsg(e instanceof Error ? e.message : "Sign in failed."); }
-          }}>{setup ? "Create owner account" : "Sign in to admin"}</button>
+          {recovery && !setup ? (
+            <>
+              <h3 style={{ marginTop: 4 }}>Owner password recovery</h3>
+              <p className="muted">Enter the one time recovery code, your owner account email and a new strong password. The code works once only.</p>
+              <div className="field"><label>Recovery code</label><input value={rec.code} onChange={(e) => setRec({ ...rec, code: e.target.value })} placeholder="Recovery code" autoComplete="one-time-code" /></div>
+              <div className="field"><label>Owner account email</label><input type="email" value={rec.email} onChange={(e) => setRec({ ...rec, email: e.target.value })} /></div>
+              <div className="field"><label>New password</label><input type="password" value={rec.newPassword} onChange={(e) => setRec({ ...rec, newPassword: e.target.value })} placeholder="At least 10 characters with letters and numbers" /></div>
+              <div className="field"><label>Confirm new password</label><input type="password" value={rec.confirmPassword} onChange={(e) => setRec({ ...rec, confirmPassword: e.target.value })} /></div>
+              {msg ? <div className={recDone ? "notice info" : "notice bad"}>{msg}</div> : null}
+              <button className="btn gold" style={{ width: "100%" }} onClick={async () => {
+                setMsg(""); setRecDone(false);
+                try {
+                  await api("ownerRecovery", rec);
+                  setRec({ code: "", email: rec.email, newPassword: "", confirmPassword: "" });
+                  setRecDone(true);
+                  setMsg("Password reset complete. Sign in with your new password. If authenticator protection is enabled, you still need your authenticator code at sign in.");
+                  setRecovery(false);
+                  setAuth({ ...auth, email: rec.email, password: "" });
+                } catch (e) { setMsg(e instanceof Error ? e.message : "Recovery failed."); }
+              }}>Reset owner password</button>
+              <button className="btn light" style={{ width: "100%", marginTop: 10 }} onClick={() => { setRecovery(false); setMsg(""); }}>Back to admin sign in</button>
+            </>
+          ) : (
+            <>
+              {setup ? <div className="field"><label>Owner name</label><input value={auth.name} onChange={(e) => setAuth({ ...auth, name: e.target.value })} /></div> : null}
+              <div className="field"><label>Email address</label><input type="email" value={auth.email} onChange={(e) => setAuth({ ...auth, email: e.target.value })} /></div>
+              <div className="field"><label>Password</label><input type="password" value={auth.password} onChange={(e) => setAuth({ ...auth, password: e.target.value })} /></div>
+              {msg ? <div className={recDone ? "notice info" : "notice bad"}>{msg}</div> : null}
+              <button className="btn gold" style={{ width: "100%" }} onClick={async () => {
+                try {
+                  await api(setup ? "adminSetup" : "login", auth);
+                  await load();
+                } catch (e) { setMsg(e instanceof Error ? e.message : "Sign in failed."); }
+              }}>{setup ? "Create owner account" : "Sign in to admin"}</button>
+              {!setup ? <button className="btn light" style={{ width: "100%", marginTop: 10 }} onClick={() => { setRecovery(true); setMsg(""); setRecDone(false); }}>Forgot password. Use recovery code</button> : null}
+            </>
+          )}
         </div>
       </div></section>
     );
@@ -142,14 +172,14 @@ export default function AdminPanel() {
                   )) : <p className="muted">No paid client investments yet. Ranking fills automatically from real investment records.</p>}
                 </div>
                 <div className="card">
-                  <h3>Top inviters from real data</h3>
+                  <h3>Top partners from real data</h3>
                   {(data.referralStats?.topReferrers || []).filter((r: Any) => r.commissionCents > 0).length
                     ? data.referralStats.topReferrers.filter((r: Any) => r.commissionCents > 0).map((r: Any, idx: number) => (
                       <div className="spread" key={r.id} style={{ padding: "8px 0", borderBottom: "1px solid var(--line)" }}>
                         <span><b>{idx + 1}. {r.name}</b> <span className="small muted">{r.email}</span></span>
                         <b>{fmtUsd(r.commissionCents)}</b>
                       </div>
-                    )) : <p className="muted">No invite commission paid yet.</p>}
+                    )) : <p className="muted">No partnership commission paid yet.</p>}
                 </div>
               </div>
               <div className="card" style={{ marginTop: 20 }}>
@@ -189,9 +219,9 @@ export default function AdminPanel() {
           {tab === "Users" && (
             <>
             <div className="field" style={{ maxWidth: 420 }}><label>Search clients</label>
-              <input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Name, email, country or invite code" /></div>
+              <input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Name, email, country or invitation code" /></div>
             <div className="tablewrap"><table>
-              <thead><tr><th>Client</th><th>Balance</th><th>Total invested</th><th>Club</th><th>Identity</th><th>Status</th><th>Actions</th></tr></thead>
+              <thead><tr><th>Client</th><th>Balance</th><th>Total invested</th><th>Membership</th><th>Identity</th><th>Status</th><th>Actions</th></tr></thead>
               <tbody>
                 {data.users.filter((u: Any) => u.role === "client" && `${u.name} ${u.email} ${u.country} ${u.referralCode}`.toLowerCase().includes(userSearch.toLowerCase())).map((u: Any) => (
                   <tr key={u.id}>
@@ -210,7 +240,7 @@ export default function AdminPanel() {
                         run(() => api("balanceAdjust", { userId: u.id, amountCents: toCents(amount), reason }), "Balance adjusted and recorded in the ledger.");
                       }}>Adjust balance</button>
                       <button className="btn small light" onClick={() => {
-                        const rates = window.prompt("Commission rates for level 1, level 2 and level 3 separated by commas. Leave empty to use platform rates.", u.commissionOverride ? u.commissionOverride.join(", ") : "");
+                        const rates = window.prompt("Partnership commission rates for the first, second and third partnership separated by commas. Leave empty to use platform rates.", u.commissionOverride ? u.commissionOverride.join(", ") : "");
                         if (rates === null) return;
                         if (!rates.trim()) { run(() => api("userCommissionOverride", { userId: u.id, clear: true }), "Client now uses platform commission rates."); return; }
                         run(() => api("userCommissionOverride", { userId: u.id, rates: rates.split(",").map((x) => Number(x.trim())) }), "Client commission rates saved.");
@@ -372,7 +402,7 @@ export default function AdminPanel() {
             </table></div>
           )}
 
-          {tab === "Invites" && <ReferralsAdmin data={data} />}
+          {tab === "Partnership" && <ReferralsAdmin data={data} />}
           {tab === "Support" && <SupportAdmin data={data} run={run} />}
           {tab === "Content" && <ContentAdmin data={data} run={run} />}
           {tab === "Settings" && <SettingsAdmin data={data} run={run} load={load} />}
@@ -596,21 +626,21 @@ function ReferralsAdmin({ data }: Any) {
       <div className="grid grid4" style={{ marginBottom: 20 }}>
         {[0, 1, 2].map((i) => (
           <div className="card" key={i}><div className="bigstat">{fmtUsd(data.referralStats?.perLevelCents?.[i] || 0)}</div>
-            <p className="muted">Commission paid level {i + 1} at {data.settings.referralRates?.[i] ?? 0}%</p></div>
+            <p className="muted">{["First partnership", "Second partnership", "Third partnership"][i]} commission at {data.settings.referralRates?.[i] ?? 0}%</p></div>
         ))}
         <div className="card"><div className="bigstat">{data.settings.referralEnabled ? "On" : "Off"}</div>
-          <p className="muted">Invite programme. Rates are set in Settings.</p></div>
+          <p className="muted">Partnership programme. Rates are set in Settings.</p></div>
       </div>
       <div className="grid grid2" style={{ alignItems: "start" }}>
         <div className="card">
-          <h3>Top inviters</h3>
+          <h3>Top partners</h3>
           {(data.referralStats?.topReferrers || []).length ? data.referralStats.topReferrers.map((r: Any) => (
             <div className="spread" key={r.id} style={{ padding: "10px 0", borderBottom: "1px solid var(--line)" }}>
               <span><b>{r.name}</b><br /><span className="small muted">{r.email} code {r.referralCode}</span></span>
               <span style={{ textAlign: "right" }}>{fmtUsd(r.commissionCents)}<br />
-                <span className="small muted">{r.directReferrals} direct invites, team of {r.teamSize}</span></span>
+                <span className="small muted">{r.directReferrals} direct invitations, team of {r.teamSize}</span></span>
             </div>
-          )) : <p className="muted">Invite activity will appear here from real client records.</p>}
+          )) : <p className="muted">Invitation activity will appear here from real client records.</p>}
         </div>
         <div className="card">
           <h3>Client team tree</h3>
@@ -620,7 +650,7 @@ function ReferralsAdmin({ data }: Any) {
             </select></div>
           {selected ? tree(selected.id, 3).length
             ? tree(selected.id, 3).map((n: Any) => renderNode(n, 1))
-            : <p className="muted">This client has no invites yet.</p>
+            : <p className="muted">This client has no invitations yet.</p>
             : <p className="muted">Registered clients will appear here.</p>}
         </div>
       </div>
@@ -743,7 +773,7 @@ function ContentAdmin({ data, run }: Any) {
             <div className="field"><label>Name</label><input value={spot.name} onChange={(e) => setSpot({ ...spot, name: e.target.value })} /></div>
             <div className="field"><label>Photo address</label><input value={spot.photo} onChange={(e) => setSpot({ ...spot, photo: e.target.value })} /></div>
             <div className="field"><label>Country</label><input value={spot.country} onChange={(e) => setSpot({ ...spot, country: e.target.value })} /></div>
-            <div className="field"><label>Tier</label><input value={spot.tier} onChange={(e) => setSpot({ ...spot, tier: e.target.value })} /></div>
+            <div className="field"><label>Membership title</label><input value={spot.tier} onChange={(e) => setSpot({ ...spot, tier: e.target.value })} /></div>
             <div className="field"><label>Display order</label><input type="number" value={spot.sortOrder} onChange={(e) => setSpot({ ...spot, sortOrder: e.target.value })} /></div>
             <label style={{ display: "flex", gap: 10, fontWeight: 600, alignItems: "center" }}>
               <input type="checkbox" style={{ width: "auto" }} checked={spot.published} onChange={(e) => setSpot({ ...spot, published: e.target.checked })} /> Published
@@ -912,7 +942,7 @@ function SettingsAdmin({ data, run, load }: Any) {
           <textarea rows={10} value={form.legalPages.privacy} onChange={(e) => set("legalPages", { ...form.legalPages, privacy: e.target.value })} /></div>
         <div className="field"><label>Risk page</label>
           <textarea rows={10} value={form.legalPages.risk} onChange={(e) => set("legalPages", { ...form.legalPages, risk: e.target.value })} /></div>
-        <h3 style={{ marginTop: 22 }}>Investor Club tiers</h3>
+        <h3 style={{ marginTop: 22 }}>Membership tiers</h3>
         {form.clubTiers.map((t: Any, i: number) => (
           <div className="formgrid" key={i}>
             <div className="field"><label>Tier name</label>
@@ -1071,10 +1101,10 @@ function SettingsAdmin({ data, run, load }: Any) {
             <div className="field"><label>Withdrawal fee percent</label><input type="number" step="0.1" value={form.withdrawFeePct} onChange={(e) => set("withdrawFeePct", e.target.value)} /></div>
             <div className="field"><label>Default minimum investment USD</label><input type="number" value={form.minInvestment} onChange={(e) => set("minInvestment", e.target.value)} /></div>
           </div>
-          <h3 style={{ marginTop: 22 }}>Invite commission</h3>
+          <h3 style={{ marginTop: 22 }}>Partnership commission</h3>
           <label style={{ display: "flex", gap: 10, fontWeight: 600, marginBottom: 12 }}>
             <input type="checkbox" style={{ width: "auto" }} checked={form.referralEnabled} onChange={(e) => set("referralEnabled", e.target.checked)} />
-            <span>Invite programme enabled</span>
+            <span>Partnership programme enabled</span>
           </label>
           <div className="formgrid">
             {[0, 1, 2].map((i) => (
@@ -1110,6 +1140,7 @@ function SettingsAdmin({ data, run, load }: Any) {
             <input type="number" min="1" max="50" value={form.rankingLimit} onChange={(e) => set("rankingLimit", e.target.value)} /></div>
         </div>
       </div>
+      <ChangePasswordAdmin run={run} />
       <div className="card">
         <h3>Authenticator two factor protection</h3>
         <p className="muted">Protect this admin account with an authenticator app. After setup, sign in needs your password and a 6 digit code.</p>
@@ -1240,6 +1271,27 @@ function SupportAdmin({ data, run }: Any) {
   );
 }
 
+function ChangePasswordAdmin({ run }: Any) {
+  const [pass, setPass] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
+  return (
+    <div className="card">
+      <h3>Change admin password</h3>
+      <p className="muted">Enter your current password and a new strong password. Other sessions will be signed out.</p>
+      <div className="field"><label>Current password</label>
+        <input type="password" value={pass.currentPassword} onChange={(e) => setPass({ ...pass, currentPassword: e.target.value })} /></div>
+      <div className="field"><label>New password</label>
+        <input type="password" value={pass.newPassword} onChange={(e) => setPass({ ...pass, newPassword: e.target.value })} placeholder="At least 10 characters with letters and numbers" /></div>
+      <div className="field"><label>Confirm new password</label>
+        <input type="password" value={pass.confirmPassword} onChange={(e) => setPass({ ...pass, confirmPassword: e.target.value })} /></div>
+      <button className="btn gold" onClick={() => run(async () => {
+        if (pass.newPassword !== pass.confirmPassword) throw new Error("New password and confirmation do not match.");
+        await api("changePassword", { currentPassword: pass.currentPassword, newPassword: pass.newPassword });
+        setPass({ currentPassword: "", newPassword: "", confirmPassword: "" });
+      }, "Admin password changed. Other sessions were signed out.")}>Change password</button>
+    </div>
+  );
+}
+
 function TotpAdmin({ data, run }: Any) {
   const [secret, setSecret] = useState("");
   const [otpauth, setOtpauth] = useState("");
@@ -1297,19 +1349,19 @@ function OwnerReferralCard({ data, setMsg, plain }: Any) {
   }
   return (
     <div className="card" style={{ marginBottom: 20 }}>
-      <h3>Your first invite code</h3>
+      <h3>Your first invitation code</h3>
       <p className="muted">
-        This is the owner invite code and the first code on the platform. Share the link with your first clients.
+        This is the owner invitation code and the first code on the platform. Share the link with your first clients.
         They join under you as the root of the chain, and commission levels build from there.
       </p>
       <div className="row" style={{ marginBottom: 14 }}>
         <span className="badge goldb" style={{ fontSize: 16, padding: "8px 14px" }}>Code {owner.referralCode}</span>
-        <button className="btn small" onClick={() => copy(owner.referralCode, "Owner invite code copied.")}>Copy code</button>
+        <button className="btn small" onClick={() => copy(owner.referralCode, "Owner invitation code copied.")}>Copy code</button>
       </div>
-      <div className="field"><label>Owner invite link</label>
+      <div className="field"><label>Owner invitation link</label>
         <input readOnly value={link} /></div>
       <div className="row">
-        <button className="btn small gold" onClick={() => copy(link, "Owner invite link copied.")}>Copy invite link</button>
+        <button className="btn small gold" onClick={() => copy(link, "Owner invitation link copied.")}>Copy invitation link</button>
         {copied && plain ? <span className="small muted">{copied}</span> : null}
       </div>
     </div>

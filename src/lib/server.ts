@@ -120,7 +120,7 @@ export function clientView(state: State, user: User) {
       instructions: state.settings.manualDepositInstructions || "",
       minDepositCents: state.settings.minDepositCents,
     },
-    ledger: state.ledger.filter((l) => l.userId === user.id).slice(0, 100).map((l) => ({ ...l, type: l.type === "referral_commission" ? "invite_commission" : l.type, note: cleanInviteText(l.note) })),
+    ledger: state.ledger.filter((l) => l.userId === user.id).slice(0, 100).map((l) => ({ ...l, type: l.type === "referral_commission" ? "partnership_commission" : l.type, note: cleanInviteText(l.note) })),
     withdrawals: state.withdrawals.filter((w) => w.userId === user.id),
     notifications: state.notifications.filter((n) => n.userId === user.id).slice(0, 50).map((n) => ({ ...n, title: cleanInviteText(n.title), body: cleanInviteText(n.body) })),
     exchange: state.exchange.filter((e) => e.status === "listed" || e.sellerId === user.id || e.buyerId === user.id),
