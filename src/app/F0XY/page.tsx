@@ -240,10 +240,10 @@ export default function AdminPanel() {
                         run(() => api("balanceAdjust", { userId: u.id, amountCents: toCents(amount), reason }), "Balance adjusted and recorded in the ledger.");
                       }}>Adjust balance</button>
                       <button className="btn small light" onClick={() => {
-                        const rates = window.prompt("Partnership commission rates for the first, second and third partnership separated by commas. Leave empty to use platform rates.", u.commissionOverride ? u.commissionOverride.join(", ") : "");
+                        const rates = window.prompt("Direct partnership percentage for this client. Leave empty to use platform percentage.", u.commissionOverride ? String(u.commissionOverride[0]) : "");
                         if (rates === null) return;
                         if (!rates.trim()) { run(() => api("userCommissionOverride", { userId: u.id, clear: true }), "Client now uses platform commission rates."); return; }
-                        run(() => api("userCommissionOverride", { userId: u.id, rates: rates.split(",").map((x) => Number(x.trim())) }), "Client commission rates saved.");
+                        run(() => api("userCommissionOverride", { userId: u.id, rates: [Number(rates.trim())] }), "Client commission rates saved.");
                       }}>Commission rates</button>
                       <button className="btn small light" onClick={() => run(() => api("userRankingHide", { userId: u.id, hidden: !u.rankingHidden }), u.rankingHidden ? "Client restored to public ranking." : "Client hidden from public ranking.")}>{u.rankingHidden ? "Show in ranking" : "Hide from ranking"}</button>
                       <button className="btn small light" onClick={() => run(() => api("resetAccess", { userId: u.id }), "All sessions for this client were signed out.")}>Reset access</button>
@@ -433,7 +433,7 @@ function activityPoints(investments: Any[]): number[] {
 }
 
 function ProjectsAdmin({ data, run }: Any) {
-  const blank = { id: "", name: "", company: "", ticker: "", sector: "", country: "", image: "/images/residence.webp",
+  const blank = { id: "", name: "", company: "", ticker: "", sector: "", country: "", city: "", topListed: false, image: "/images/residence.webp",
     description: "", min: "1000", max: "100000", allocation: "500000",
     r1: "2", r2: "4.2", r3: "6.5", r4: "9", r5: "11.5", r6: "14",
     enabledTerms: [1, 2, 3, 4, 5, 6], riskLevel: "Medium", featured: false, sortOrder: "100", status: "open" };
@@ -441,7 +441,7 @@ function ProjectsAdmin({ data, run }: Any) {
   const [selected, setSelected] = useState<string[]>([]);
   const set = (k: string, v: unknown) => setForm({ ...form, [k]: v });
   function edit(p: Any) {
-    setForm({ id: p.id, name: p.name, company: p.company, ticker: p.ticker, sector: p.sector, country: p.country,
+    setForm({ id: p.id, name: p.name, company: p.company, ticker: p.ticker, sector: p.sector, country: p.country, city: p.city || "", topListed: Boolean(p.topListed),
       image: p.image, description: p.description, min: dollars(p.minCents), max: dollars(p.maxCents),
       allocation: dollars(p.allocationCents), r1: p.returnsByTerm["1"], r2: p.returnsByTerm["2"], r3: p.returnsByTerm["3"],
       r4: p.returnsByTerm["4"], r5: p.returnsByTerm["5"], r6: p.returnsByTerm["6"],
@@ -459,6 +459,7 @@ function ProjectsAdmin({ data, run }: Any) {
           <div className="field"><label>Ticker</label><input value={form.ticker} onChange={(e) => set("ticker", e.target.value)} /></div>
           <div className="field"><label>Sector</label><input list="sectorOptions" value={form.sector} onChange={(e) => set("sector", e.target.value)} /><datalist id="sectorOptions">{(data.settings.sectors || []).map((x: string) => <option key={x} value={x} />)}</datalist></div>
           <div className="field"><label>Country</label><input value={form.country} onChange={(e) => set("country", e.target.value)} /></div>
+          <div className="field"><label>City location</label><input value={form.city} onChange={(e) => set("city", e.target.value)} /></div>
           <div className="field"><label>Image address</label><input value={form.image} onChange={(e) => set("image", e.target.value)} /></div>
           <div className="field"><label>Minimum USD</label><input type="number" value={form.min} onChange={(e) => set("min", e.target.value)} /></div>
           <div className="field"><label>Maximum USD</label><input type="number" value={form.max} onChange={(e) => set("max", e.target.value)} /></div>
@@ -479,6 +480,9 @@ function ProjectsAdmin({ data, run }: Any) {
           <label style={{ display: "flex", gap: 10, alignItems: "center", fontWeight: 600 }}>
             <input type="checkbox" style={{ width: "auto" }} checked={form.featured} onChange={(e) => set("featured", e.target.checked)} /> Featured on homepage
           </label>
+          <label style={{ display: "flex", gap: 10, alignItems: "center", fontWeight: 600 }}>
+            <input type="checkbox" style={{ width: "auto" }} checked={form.topListed} onChange={(e) => set("topListed", e.target.checked)} /> Top listed share
+          </label>
         </div>
         <div className="field"><label>Enabled terms</label>
           <div className="row">
@@ -495,7 +499,7 @@ function ProjectsAdmin({ data, run }: Any) {
         <div className="row">
           <button className="btn gold" onClick={() => run(async () => {
             await api("saveProject", { id: form.id, name: form.name, company: form.company, ticker: form.ticker,
-              sector: form.sector, country: form.country, image: form.image, description: form.description,
+              sector: form.sector, country: form.country, city: form.city, topListed: form.topListed, image: form.image, description: form.description,
               minCents: toCents(form.min), maxCents: toCents(form.max), allocationCents: toCents(form.allocation),
               returnsByTerm: { "1": Number(form.r1), "2": Number(form.r2), "3": Number(form.r3), "4": Number(form.r4), "5": Number(form.r5), "6": Number(form.r6) },
               enabledTerms: form.enabledTerms,
@@ -543,12 +547,12 @@ function ProjectsAdmin({ data, run }: Any) {
 
 function StocksAdmin({ data, run }: Any) {
   const blank = { id: "", ticker: "", company: "", exchange: "NASDAQ", sector: "", country: "United States",
-    price: "", changePct: "0", points: "", image: "", status: "open" };
+    price: "", changePct: "0", points: "", image: "", status: "open", location: "", rankOrder: "100", visible: true, listingChecked: false };
   const [form, setForm] = useState<Any>(blank);
   const set = (k: string, v: unknown) => setForm({ ...form, [k]: v });
   function edit(s: Any) {
     setForm({ id: s.id, ticker: s.ticker, company: s.company, exchange: s.exchange, sector: s.sector,
-      country: s.country, price: dollars(s.priceCents), changePct: s.changePct, points: s.points.join(", "),
+      country: s.country, location: s.location || "", rankOrder: String(s.rankOrder ?? 100), visible: s.visible !== false, listingChecked: Boolean(s.listingChecked), price: dollars(s.priceCents), changePct: s.changePct, points: (s.points || []).join(", "),
       image: s.image, status: s.status });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -563,6 +567,10 @@ function StocksAdmin({ data, run }: Any) {
           <div className="field"><label>Exchange</label><input value={form.exchange} onChange={(e) => set("exchange", e.target.value)} /></div>
           <div className="field"><label>Sector</label><input value={form.sector} onChange={(e) => set("sector", e.target.value)} /></div>
           <div className="field"><label>Country</label><input value={form.country} onChange={(e) => set("country", e.target.value)} /></div>
+          <div className="field"><label>Location city and country</label><input value={form.location} onChange={(e) => set("location", e.target.value)} /></div>
+          <div className="field"><label>Rank order</label><input type="number" value={form.rankOrder} onChange={(e) => set("rankOrder", e.target.value)} /></div>
+          <label style={{ display: "flex", gap: 10, alignItems: "center", fontWeight: 600 }}><input type="checkbox" style={{ width: "auto" }} checked={form.visible} onChange={(e) => set("visible", e.target.checked)} /> Visible on website</label>
+          <label style={{ display: "flex", gap: 10, alignItems: "center", fontWeight: 600 }}><input type="checkbox" style={{ width: "auto" }} checked={form.listingChecked} onChange={(e) => set("listingChecked", e.target.checked)} /> Listing data checked</label>
           <div className="field"><label>Reference price USD</label><input type="number" step="0.01" value={form.price} onChange={(e) => set("price", e.target.value)} /></div>
           <div className="field"><label>Change percent</label><input type="number" step="0.01" value={form.changePct} onChange={(e) => set("changePct", e.target.value)} /></div>
           <div className="field"><label>Status</label>
@@ -575,7 +583,7 @@ function StocksAdmin({ data, run }: Any) {
         <div className="row">
           <button className="btn gold" onClick={() => run(async () => {
             await api("saveStock", { id: form.id, ticker: form.ticker, company: form.company, exchange: form.exchange,
-              sector: form.sector, country: form.country, priceCents: toCents(form.price),
+              sector: form.sector, country: form.country, location: form.location, rankOrder: Number(form.rankOrder || 100), visible: form.visible, listingChecked: form.listingChecked, priceCents: toCents(form.price),
               changePct: Number(form.changePct), points: form.points, image: form.image, status: form.status });
             setForm(blank);
           }, "Stock listing saved.")}>{form.id ? "Save stock changes" : "Add stock"}</button>
@@ -615,7 +623,7 @@ function ReferralsAdmin({ data }: Any) {
     return (
       <div key={node.id} style={{ marginLeft: (level - 1) * 22, padding: "9px 0", borderBottom: "1px solid var(--line)" }}>
         <div className="spread"><span><b>{node.name}</b> <span className="muted small">{node.email}</span></span>
-          <span className="badge navyb">Level {level}</span></div>
+          <span className="badge navyb">Direct invited member</span></div>
         <p className="small muted" style={{ margin: "3px 0 0" }}>Code {node.referralCode}. Balance {fmtUsd(node.balanceCents)}.</p>
         {(node.children || []).map((child: Any) => renderNode(child, level + 1))}
       </div>
@@ -623,13 +631,13 @@ function ReferralsAdmin({ data }: Any) {
   }
   return (
     <>
-      <div className="grid grid4" style={{ marginBottom: 20 }}>
-        {[0, 1, 2].map((i) => (
-          <div className="card" key={i}><div className="bigstat">{fmtUsd(data.referralStats?.perLevelCents?.[i] || 0)}</div>
-            <p className="muted">{["First partnership", "Second partnership", "Third partnership"][i]} commission at {data.settings.referralRates?.[i] ?? 0}%</p></div>
-        ))}
+      <div className="grid grid3" style={{ marginBottom: 20 }}>
+        <div className="card"><div className="bigstat">{fmtUsd(data.referralStats?.perLevelCents?.[0] || 0)}</div>
+          <p className="muted">Direct partnership commission paid. One layer only.</p></div>
+        <div className="card"><div className="bigstat">{data.settings.invitationPartnershipPct ?? 8}%</div>
+          <p className="muted">Dynamic percentage on approved deposits and activated purchases. Change in Settings.</p></div>
         <div className="card"><div className="bigstat">{data.settings.referralEnabled ? "On" : "Off"}</div>
-          <p className="muted">Partnership programme. Rates are set in Settings.</p></div>
+          <p className="muted">Partnership programme.</p></div>
       </div>
       <div className="grid grid2" style={{ alignItems: "start" }}>
         <div className="card">
@@ -638,7 +646,7 @@ function ReferralsAdmin({ data }: Any) {
             <div className="spread" key={r.id} style={{ padding: "10px 0", borderBottom: "1px solid var(--line)" }}>
               <span><b>{r.name}</b><br /><span className="small muted">{r.email} code {r.referralCode}</span></span>
               <span style={{ textAlign: "right" }}>{fmtUsd(r.commissionCents)}<br />
-                <span className="small muted">{r.directReferrals} direct invitations, team of {r.teamSize}</span></span>
+                <span className="small muted">{r.directReferrals} direct invited members</span></span>
             </div>
           )) : <p className="muted">Invitation activity will appear here from real client records.</p>}
         </div>
@@ -839,7 +847,8 @@ function SettingsAdmin({ data, run, load }: Any) {
     manualDepositBep20Address: s.manualDepositBep20Address || "",
     manualDepositTrc20Address: s.manualDepositTrc20Address || "",
     manualDepositInstructions: s.manualDepositInstructions || "",
-    referralEnabled: s.referralEnabled, referralRates: s.referralRates || [5, 3, 2],
+    referralEnabled: s.referralEnabled, referralRates: s.referralRates || [8, 0, 0],
+    profitUnlockDays: s.profitUnlockDays ?? 7, invitationPartnershipPct: s.invitationPartnershipPct ?? 8,
     referralMin: dollars(s.referralMinInvestmentCents), minInvestment: dollars(s.minInvestmentCents),
     checkoutMode: s.checkoutMode || "qr", enableBep20: s.enableBep20 !== false,
     enableTrc20: s.enableTrc20 !== false, paymentLifetime: s.paymentLifetimeMinutes || 60,
@@ -1106,13 +1115,15 @@ function SettingsAdmin({ data, run, load }: Any) {
             <input type="checkbox" style={{ width: "auto" }} checked={form.referralEnabled} onChange={(e) => set("referralEnabled", e.target.checked)} />
             <span>Partnership programme enabled</span>
           </label>
+          <p className="muted small">Direct invited members only. One layer. Percentage applies to approved deposits and activated share purchases, future events only.</p>
           <div className="formgrid">
-            {[0, 1, 2].map((i) => (
-              <div className="field" key={i}><label>Level {i + 1} commission percent</label>
-                <input type="number" step="0.1" value={form.referralRates[i]}
-                  onChange={(e) => { const rates = [...form.referralRates]; rates[i] = e.target.value; set("referralRates", rates); }} /></div>
-            ))}
-            <div className="field"><label>Minimum investment for commission USD</label>
+            <div className="field"><label>Invitation partnership percentage</label>
+              <input type="number" step="0.1" min="0" max="100" value={form.invitationPartnershipPct}
+                onChange={(e) => set("invitationPartnershipPct", e.target.value)} /></div>
+            <div className="field"><label>Profit unlock after days</label>
+              <input type="number" min="0" max="365" value={form.profitUnlockDays}
+                onChange={(e) => set("profitUnlockDays", e.target.value)} /></div>
+            <div className="field"><label>Minimum purchase for commission USD</label>
               <input type="number" value={form.referralMin} onChange={(e) => set("referralMin", e.target.value)} /></div>
           </div>
           <label style={{ display: "flex", gap: 10, fontWeight: 600, marginBottom: 10 }}>
@@ -1206,7 +1217,9 @@ function settingsPayload(form: Any, clearOxapayKey: boolean) {
     manualDepositInstructions: form.manualDepositInstructions,
     minInvestmentCents: toCents(form.minInvestment),
     referralEnabled: form.referralEnabled,
-    referralRates: form.referralRates.map((x: unknown) => Number(x)),
+    referralRates: [Number(form.invitationPartnershipPct), 0, 0],
+    profitUnlockDays: Number(form.profitUnlockDays),
+    invitationPartnershipPct: Number(form.invitationPartnershipPct),
     referralMinInvestmentCents: toCents(form.referralMin),
     checkoutMode: form.checkoutMode, enableBep20: form.enableBep20,
     enableTrc20: form.enableTrc20, paymentLifetimeMinutes: Number(form.paymentLifetime),

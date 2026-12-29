@@ -146,7 +146,7 @@ export function BarChart({ items }: { items: { label: string; value: number }[] 
 }
 
 export type PublicProject = {
-  id: string; name: string; company: string; ticker: string; sector: string; country: string;
+  id: string; name: string; company: string; ticker: string; sector: string; country: string; city?: string; topListed?: boolean;
   image: string; description: string; minCents: number; maxCents: number; allocationCents: number;
   returnsByTerm: Record<string, number>; enabledTerms?: number[]; riskLevel: string; featured: boolean; status: string;
   raisedCents: number; backers: number;
@@ -172,13 +172,13 @@ export function ProjectCard({ p, compare, onCompare }: {
       <div className="projectbody">
         <div className="row">
           <span className="badge">{p.sector}</span>
-          <span className="badge navyb">{p.country}</span>
+          <span className="badge navyb">{p.city ? `${p.city}, ${p.country}` : p.country}</span>{p.topListed ? <span className="badge goldb">Top listed</span> : null}
           <span className={p.riskLevel === "High" ? "badge redb" : p.riskLevel === "Low" ? "badge" : "badge goldb"}>{p.riskLevel} risk</span>
           {p.status !== "open" ? <span className="badge redb">{p.status}</span> : null}
         </div>
         <h3 style={{ marginTop: 14, fontSize: 21 }}>{p.name}</h3>
         <p className="muted small" style={{ marginTop: 0 }}>{p.company}</p>
-        <p className="muted">{p.description.slice(0, 130)}{p.description.length > 130 ? "..." : ""}</p>
+        <p className="muted small">{p.description.slice(0, 86)}{p.description.length > 86 ? "..." : ""}</p>
         <div style={{ marginTop: "auto" }}>
           <div className="raisednum">{fmtUsd(p.raisedCents)}</div>
           <div className="small muted">raised of {fmtUsd(p.allocationCents)} allocation</div>
@@ -187,7 +187,7 @@ export function ProjectCard({ p, compare, onCompare }: {
           <div className="campaignmeta">
             <div><b>{fmtUsd(p.minCents)}</b><span>Minimum</span></div>
             <div><b>{terms.length ? `${terms[0]} to ${terms[terms.length - 1]} mo` : "Open"}</b><span>Term</span></div>
-            <div><b>{lowReturn}% to {highReturn}%</b><span>Target return</span></div>
+            <div><b>{lowReturn}% to {highReturn}%</b><span>Target profit</span></div>
           </div>
           <div className="row" style={{ marginTop: 18 }}>
             <Link className="btn small" href={`/projects/${p.id}`}>View project <ArrowRight size={16} /></Link>
@@ -353,7 +353,7 @@ export function InvestBox({ project, gatewayConfigured, balanceCents, onDone, en
         <NetworkSelect network={network} setNetwork={setNetwork} enableBep20={enableBep20} enableTrc20={enableTrc20} />
       ) : null}
       <p>Target return <b>{pct}%</b>. Target value at maturity <b>{fmtUsd(target)}</b>.</p>
-      <p className="small muted">Target return is set by the admin for this project. It is not guaranteed and capital is at risk.</p>
+      <p className="small muted">Target profit is not guaranteed. Capital is at risk.</p>
       {msg ? <div className={msg.includes("started") ? "notice ok" : "notice bad"}>{msg}</div> : null}
       {gatewayConfigured ? (
         <button className="btn gold" style={{ width: "100%" }} disabled={busy !== ""} onClick={pay}>
@@ -374,3 +374,23 @@ export function InvestBox({ project, gatewayConfigured, balanceCents, onDone, en
 export function WatchStar({ on, onClick }: { on: boolean; onClick: () => void }) {
   return <button className={on ? "starbtn on" : "starbtn"} onClick={onClick} aria-label="Toggle watchlist"><Star size={19} fill={on ? "currentColor" : "none"} /></button>;
 }
+
+export function CompanySlide({ stocks }: { stocks: AnyStock[] }) {
+  const items = stocks.filter((s) => s.visible !== false);
+  if (!items.length) return null;
+  const row = [...items, ...items];
+  return (
+    <div className="companyslide" aria-label="Top listed market companies">
+      <div className="companyslidetrack">
+        {row.map((s, i) => (
+          <span className="companychip" key={`${s.id}-${i}`}>
+            <span className="companymono">{s.ticker.slice(0, 2)}</span>
+            <b>{s.company}</b><small>{s.ticker}</small>
+            {s.priceCents > 0 ? <small>{fmtUsd(s.priceCents)}</small> : null}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+type AnyStock = { id: string; ticker: string; company: string; priceCents: number; visible?: boolean };

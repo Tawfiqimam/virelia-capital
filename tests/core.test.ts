@@ -125,8 +125,8 @@ describe("transparency", () => {
   });
 });
 
-describe("referral commission chain", () => {
-  it("pays three upline levels and reverses on cancel", async () => {
+describe("direct invitation partnership", () => {
+  it("pays direct inviter only, one layer, and reverses on cancel", async () => {
     const { reverseCommissions } = await import("../src/lib/core");
     const state = seedState();
     const mk = (id: string, referredBy: string) => {
@@ -139,10 +139,10 @@ describe("referral commission chain", () => {
     const direct = mk("usr_direct", mid.id);
     const investor = mk("usr_investor", direct.id);
     const inv = startInvestment(state, investor, state.projects[0], 100000, 3, "oxapay");
-    expect(state.commissions).toHaveLength(3);
-    expect(direct.balanceCents).toBe(5000);
-    expect(mid.balanceCents).toBe(3000);
-    expect(top.balanceCents).toBe(2000);
+    expect(state.commissions).toHaveLength(1);
+    expect(direct.balanceCents).toBe(8000);
+    expect(mid.balanceCents).toBe(0);
+    expect(top.balanceCents).toBe(0);
     reverseCommissions(state, inv);
     expect(direct.balanceCents).toBe(0);
     expect(mid.balanceCents).toBe(0);
@@ -288,7 +288,7 @@ describe("owner first referral code", () => {
     investor.id = "usr_first"; investor.email = "first@example.com";
     investor.referredBy = findReferrer(state, "OWNER123")?.id || "";
     startInvestment(state, investor, state.projects[0], 100000, 3, "oxapay");
-    expect(owner.balanceCents).toBe(5000);
+    expect(owner.balanceCents).toBe(8000);
     expect(state.commissions[0].earnerId).toBe("usr_owner");
     expect(state.commissions[0].level).toBe(1);
   });
@@ -421,7 +421,7 @@ describe("wallet balance purchase", () => {
     const inv = startInvestment(state, buyer, state.projects[0], 100000, 3, "balance");
     expect(buyer.balanceCents).toBe(50000);
     expect(inv.status).toBe("active");
-    expect(referrer.balanceCents).toBe(5000);
+    expect(referrer.balanceCents).toBe(8000);
     expect(state.commissions).toHaveLength(1);
     expect(state.ledger.some((l) => l.type === "investment" && l.amountCents === -100000)).toBe(true);
   });
@@ -631,5 +631,47 @@ describe("owner password recovery", () => {
     const locked = applyOwnerRecovery(state, good, new Date("2029-01-01T00:01:00Z"), config);
     expect(locked.ok).toBe(false);
     if (!locked.ok) expect(locked.status).toBe(429);
+  });
+});
+
+describe("premium upgrade rules", () => {
+  it("profit unlocks after 7 days, moves once, maturity pays no double profit", async () => {
+    const { moveProfitToWallet, settlementPayoutCents, profitUnlockAt } = await import("../src/lib/core");
+    const state = seedState();
+    const user = client(state);
+    const inv = startInvestment(state, user, state.projects[0], 100000, 3, "balance", "", "2026-12-01T00:00:00.000Z");
+    expect(state.settings.profitUnlockDays).toBe(7);
+    expect(profitUnlockAt(state, inv).slice(0, 10)).toBe("2026-12-08");
+    expect(() => moveProfitToWallet(state, user, inv.id, Date.parse("2026-12-07T00:00:00Z"))).toThrow(/unlocks/);
+    expect(user.balanceCents).toBe(0);
+    moveProfitToWallet(state, user, inv.id, Date.parse("2026-12-08T00:00:01Z"));
+    expect(user.balanceCents).toBe(inv.expectedReturnCents);
+    expect(() => moveProfitToWallet(state, user, inv.id, Date.parse("2026-12-09T00:00:00Z"))).toThrow(/already moved/);
+    expect(settlementPayoutCents(inv)).toBe(inv.amountCents);
+    expect(state.ledger.some((l) => l.type === "profit_unlock")).toBe(true);
+  });
+  it("invited deposit pays direct partnership only at dynamic percentage", async () => {
+    const { payDepositPartnership } = await import("../src/lib/core");
+    const state = seedState();
+    state.settings.invitationPartnershipPct = 10;
+    const top = client(state); top.id = "usr_top2"; top.email = "top2@example.com";
+    const direct = client(state); direct.id = "usr_direct2"; direct.email = "direct2@example.com"; direct.referredBy = top.id;
+    const member = client(state); member.id = "usr_member2"; member.email = "member2@example.com"; member.referredBy = direct.id;
+    payDepositPartnership(state, member, 100000, "mdep_test");
+    payDepositPartnership(state, member, 100000, "mdep_test");
+    expect(direct.balanceCents).toBe(10000);
+    expect(top.balanceCents).toBe(0);
+    expect(state.commissions).toHaveLength(1);
+    expect(state.commissions[0].sourceKind).toBe("deposit");
+    state.settings.invitationPartnershipPct = 12;
+    payDepositPartnership(state, member, 100000, "mdep_test2");
+    expect(direct.balanceCents).toBe(22000);
+  });
+  it("top listed seed data carries location and profit", () => {
+    const state = seedState();
+    const top = state.projects.filter((p) => p.topListed);
+    expect(top.length).toBeGreaterThanOrEqual(4);
+    expect(top.every((p) => p.city && p.country)).toBe(true);
+    expect(top.every((p) => Object.values(p.returnsByTerm).some((v) => v > 0))).toBe(true);
   });
 });

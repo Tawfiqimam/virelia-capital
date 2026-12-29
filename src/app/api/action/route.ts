@@ -10,7 +10,7 @@ import { applyOwnerRecovery } from "@/lib/ownerRecovery";
 import {
   addMonths, applyPaidPayment, audit, createWithdrawal, credit, decideManualDeposit, findReferrer, fmtUsd,
   emailVerificationRequired, gatewayCheckoutAvailable, issueEmailCode, normalizeDepositAddress, notify, reverseCommissions, submitManualDeposit, validDepositAddress, verifyEmailCode,
-  projectRaisedCents, runAutoInvest, startInvestment, uid, nowIso,
+  projectRaisedCents, runAutoInvest, startInvestment, uid, nowIso, moveProfitToWallet, settlementPayoutCents,
   TERMS, type Payment, type Project, type State, type Stock, type TermMonths, type User,
 } from "@/lib/core";
 
@@ -31,6 +31,7 @@ const safeUrl = (v: unknown, allowLocal = true): string => {
     return parsed.protocol === "https:" ? url : "";
   } catch { return ""; }
 };
+const TRUST_COOKIE = "virelia_trusted_device";
 const loginFailures = new Map<string, { count: number; lockedUntil: number }>();
 
 async function startSession(userId: string) {
@@ -285,23 +286,50 @@ export async function POST(req: Request) {
         return err("Email or password is incorrect.", 401);
       }
       if (found.blocked) { await recordLogin(false); return err("This account has been blocked. Please contact support.", 403); }
+      let trustTokenToSet = "";
       if (found.totpEnabled) {
-        let secret = "";
-        try { secret = decryptSecret(found.totpSecretEnc); } catch { secret = ""; }
-        if (!verifyTotp(secret, str(body.totp, 10))) {
-          await recordLogin(false);
-          return err("Enter the 6 digit authenticator code for this account.", 401);
+        const trustCookie = (await cookies()).get(TRUST_COOKIE)?.value || "";
+        const trusted = trustCookie ? state.trustedDevices.find((d) =>
+          d.userId === found.id && d.tokenHash === hashToken(trustCookie) && d.expiresAt > nowIso()) : undefined;
+        if (!trusted) {
+          let secret = "";
+          try { secret = decryptSecret(found.totpSecretEnc); } catch { secret = ""; }
+          if (!verifyTotp(secret, str(body.totp, 10))) {
+            await recordLogin(false);
+            return err("Enter the 6 digit authenticator code for this account. This device will then be remembered for 30 days.", 401);
+          }
+          trustTokenToSet = newToken();
         }
       }
       loginFailures.delete(lockKey);
       await recordLogin(true);
+      if (trustTokenToSet) {
+        const token = trustTokenToSet;
+        await updateState((s) => {
+          s.trustedDevices = s.trustedDevices.filter((d) => d.expiresAt > nowIso()).slice(0, 200);
+          s.trustedDevices.unshift({ id: uid("dev"), userId: found.id, tokenHash: hashToken(token),
+            label: str(req.headers.get("user-agent"), 120) || "Trusted device",
+            createdAt: nowIso(), lastUsedAt: nowIso(),
+            expiresAt: new Date(Date.now() + 30 * 864e5).toISOString() });
+          audit(s, found.email, "trusted_device_added", "Authenticator verified. This device is trusted for 30 days.");
+        });
+        (await cookies()).set(TRUST_COOKIE, token, {
+          httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production",
+          path: "/", maxAge: 30 * 86400,
+        });
+      }
       await startSession(found.id);
       return NextResponse.json({ ok: true, role: found.role, redirectTo: found.role === "client" ? "/app" : ADMIN_PATH });
     }
     if (action === "logout") {
       const token = (await cookies()).get(SESSION_COOKIE)?.value || "";
-      if (token) await updateState((s) => { s.sessions = s.sessions.filter((x) => x.tokenHash !== hashToken(token)); });
+      const trust = (await cookies()).get(TRUST_COOKIE)?.value || "";
+      await updateState((s) => {
+        if (token) s.sessions = s.sessions.filter((x) => x.tokenHash !== hashToken(token));
+        if (trust) s.trustedDevices = s.trustedDevices.filter((x) => x.tokenHash !== hashToken(trust));
+      });
       (await cookies()).delete(SESSION_COOKIE);
+      (await cookies()).delete(TRUST_COOKIE);
       return NextResponse.json({ ok: true });
     }
     if (!user) return err("Please log in first.", 401);
@@ -318,6 +346,7 @@ export async function POST(req: Request) {
         if (!me) throw new Error("Account not found.");
         me.passHash = hashPassword(next);
         s.sessions = s.sessions.filter((x) => x.userId !== meId || x.tokenHash === hashToken(token));
+        s.trustedDevices = s.trustedDevices.filter((x) => x.userId !== meId);
         audit(s, me.email, "password_change", "Password changed. Other sessions were signed out.");
         notify(s, me.id, "Password changed", "Your account password was changed and other sessions were signed out.");
       });
@@ -347,11 +376,25 @@ export async function POST(req: Request) {
           audit(s, me.email, "totp_enable", "Authenticator protection enabled.");
           notify(s, me.id, "Authenticator protection enabled", "Your account now needs an authenticator code at sign in and withdrawal.");
         } else {
-          me.totpEnabled = false; me.totpSecretEnc = "";
+          me.totpEnabled = false; me.totpSecretEnc = ""; s.trustedDevices = s.trustedDevices.filter((x) => x.userId !== meId);
           audit(s, me.email, "totp_disable", "Authenticator protection disabled with a valid code.");
           notify(s, me.id, "Authenticator protection disabled", "Authenticator protection was removed from your account. Withdrawals stay locked until you enable it again.");
         }
       });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "moveProfit") {
+      if (rateLimited(`profit:${meId}`, 20, 3600e3)) return err("Too many attempts. Please wait and try again.", 429);
+      const inv = await updateState((s) => moveProfitToWallet(s, needUser(s, meId), str(body.investmentId, 60)));
+      return NextResponse.json({ ok: true, investmentId: inv.id, profitMovedCents: inv.profitMovedCents });
+    }
+    if (action === "revokeTrustedDevices") {
+      await updateState((s) => {
+        s.trustedDevices = s.trustedDevices.filter((x) => x.userId !== meId);
+        audit(s, user.email, "trusted_devices_revoked", "All trusted devices were revoked. Authenticator code will be asked at next sign in.");
+      });
+      (await cookies()).delete(TRUST_COOKIE);
       return NextResponse.json({ ok: true });
     }
 
@@ -605,9 +648,9 @@ export async function POST(req: Request) {
             if (!listing || listing.status !== "listed") throw new Error("This listing is no longer available.");
             if (listing.sellerId === me.id) throw new Error("You cannot buy your own listing.");
             if (me.balanceCents < listing.priceCents) throw new Error("Your balance is not enough for this transfer.");
-            credit(s, me, -listing.priceCents, "exchange_hold", listing.id, "Exchange transfer payment held for admin approval");
+            credit(s, me, -listing.priceCents, "exchange_hold", listing.id, "Exchange transfer held for team review");
             listing.buyerId = me.id; listing.status = "pending_approval";
-            notify(s, listing.sellerId, "Exchange buyer found", "A buyer paid for your listed investment. Ownership moves after admin approval.");
+            notify(s, listing.sellerId, "Exchange buyer found", "A buyer paid for your listed investment. Ownership moves after team review.");
             return {};
           }
           case "exchangeCancel": {
@@ -669,7 +712,7 @@ export async function POST(req: Request) {
           const id = str(body.id, 60);
           const data: Omit<Project, "id" | "createdAt"> = {
             name: str(body.name, 120), company: str(body.company, 120), ticker: str(body.ticker, 20).toUpperCase(),
-            sector: str(body.sector, 60), country: str(body.country, 60), image: safeUrl(body.image) || "/images/residence.webp",
+            sector: str(body.sector, 60), country: str(body.country, 60), city: str(body.city, 60), topListed: Boolean(body.topListed), image: safeUrl(body.image) || "/images/residence.webp",
             description: str(body.description, 2000),
             minCents: Math.max(100, cents(body.minCents)), maxCents: Math.max(100, cents(body.maxCents)),
             allocationCents: Math.max(0, cents(body.allocationCents)),
@@ -716,7 +759,9 @@ export async function POST(req: Request) {
             exchange: str(body.exchange, 40), sector: str(body.sector, 60), country: str(body.country, 60),
             priceCents: Math.max(0, cents(body.priceCents)), changePct: num(body.changePct),
             points: points.length ? points : [num(body.priceCents) / 100],
-            image: safeUrl(body.image),
+            image: safeUrl(body.image), location: str(body.location, 80),
+            rankOrder: Math.round(num(body.rankOrder) || 100), visible: body.visible !== false,
+            listingChecked: Boolean(body.listingChecked),
             status: (["open", "paused", "draft", "archived"].includes(str(body.status)) ? str(body.status) : "open") as Stock["status"],
           };
           if (!data.ticker || !data.company) throw new Error("Ticker and company are required.");
@@ -781,7 +826,7 @@ export async function POST(req: Request) {
           const owner = s.users.find((u) => u.id === inv.userId);
           if (!owner) throw new Error("Investment owner not found.");
           const payout = body.payoutCents !== undefined && body.payoutCents !== ""
-            ? cents(body.payoutCents) : inv.amountCents + inv.expectedReturnCents;
+            ? cents(body.payoutCents) : settlementPayoutCents(inv);
           inv.status = "settled"; inv.settledAt = nowIso(); inv.payoutCents = payout;
           credit(s, owner, payout, "settlement", inv.id, "Investment settled at maturity");
           notify(s, owner.id, "Investment settled", `${fmtUsd(payout)} credited to your balance.`);
@@ -795,7 +840,7 @@ export async function POST(req: Request) {
           inv.status = "cancelled";
           reverseCommissions(s, inv);
           if (owner) {
-            credit(s, owner, inv.amountCents, "investment_refund", inv.id, "Investment cancelled by admin. Principal refunded.");
+            credit(s, owner, inv.amountCents, "investment_refund", inv.id, "Investment cancelled by our team. Principal refunded.");
             notify(s, owner.id, "Investment cancelled", `${fmtUsd(inv.amountCents)} principal refunded to your balance.`);
           }
           log("investment_cancel", inv.id);
@@ -994,8 +1039,8 @@ export async function POST(req: Request) {
           const u = s.users.find((x) => x.id === str(body.userId, 60));
           if (!u) throw new Error("User not found.");
           if (body.clear) u.commissionOverride = null;
-          else if (Array.isArray(body.rates)) u.commissionOverride = [0, 1, 2].map((i) => Math.max(0, num((body.rates as unknown[])[i])));
-          else throw new Error("Please provide commission rates for the three levels.");
+          else if (Array.isArray(body.rates)) u.commissionOverride = [Math.max(0, num((body.rates as unknown[])[0]))];
+          else throw new Error("Please provide the direct partnership percentage.");
           log("commission_override", `${u.email} ${u.commissionOverride ? u.commissionOverride.join(", ") : "platform rates"}`);
           return {};
         }
@@ -1051,6 +1096,11 @@ export async function POST(req: Request) {
             st.referralRates = [0, 1, 2].map((i) => Math.max(0, num((body.referralRates as unknown[])[i])));
           }
           st.referralMinInvestmentCents = Math.max(0, cents(body.referralMinInvestmentCents));
+          if (body.profitUnlockDays !== undefined) st.profitUnlockDays = Math.max(0, Math.min(365, Math.round(num(body.profitUnlockDays))));
+          if (body.invitationPartnershipPct !== undefined) {
+            st.invitationPartnershipPct = Math.max(0, Math.min(100, num(body.invitationPartnershipPct)));
+            st.referralRates = [st.invitationPartnershipPct, 0, 0];
+          }
           st.checkoutMode = body.checkoutMode === "hosted" ? "hosted" : "qr";
           st.enableBep20 = body.enableBep20 !== false;
           st.enableTrc20 = body.enableTrc20 !== false;

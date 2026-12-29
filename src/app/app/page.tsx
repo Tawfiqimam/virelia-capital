@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
 import { ArrowLeftRight, Bell, Briefcase, Coins, Gift, LayoutDashboard, LifeBuoy, ShieldCheck, Sparkles, TrendingUp, UserRound, Wallet } from "lucide-react";
-import { api, AreaChart, BarChart, CheckoutPanel, CountUp, fmtDate, fmtUsd, InvestBox, LogoMark, NetworkSelect, ProjectCard, Spark, type CheckoutData, type PublicProject } from "@/components/ui";
+import { api, AreaChart, BarChart, CheckoutPanel, CompanySlide, CountUp, fmtDate, fmtUsd, InvestBox, LogoMark, NetworkSelect, ProjectCard, Spark, type CheckoutData, type PublicProject } from "@/components/ui";
 
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -222,6 +222,7 @@ export default function ClientPanel() {
             })}
           </div>
 
+          <CompanySlide stocks={pub?.stocks || []} />
           {tab === "Overview" && (
             <>
               <div className="spread" style={{ marginBottom: 18 }}>
@@ -453,7 +454,7 @@ export default function ClientPanel() {
                     </div>
                     <div className="spread">
                       <div><h3>{projectName(i.projectId)}</h3>
-                        <p className="muted small">{proj?.company || ""} {proj?.sector || ""} {proj?.country || ""}</p>
+                        <p className="muted small">{proj?.company || ""} · {proj?.sector || ""} · {proj?.city ? `${proj.city}, ` : ""}{proj?.country || ""}</p>
                         <div className="cpfacts">
                           <span>Amount purchased <b>{fmtUsd(i.amountCents)}</b></span>
                           <span>Term <b>{i.termMonths} {i.termMonths === 1 ? "month" : "months"}</b></span>
@@ -470,6 +471,18 @@ export default function ClientPanel() {
                     <div className="progress"><i style={{ width: `${i.status === "active" ? done : 100}%` }} /></div>
                     <div className="spread small muted"><span>{done.toFixed(0)}% of term complete</span>
                       <span>Target value {fmtUsd(i.amountCents + i.expectedReturnCents)}{i.status === "settled" ? ` Paid ${fmtUsd(i.payoutCents)}` : ""}</span></div>
+                    <div className="profitbox">
+                      <div className="profithead"><span>Target profit <b>{fmtUsd(i.expectedReturnCents)}</b></span>
+                        <span className="badge goldb">{i.profitMovedAt ? "In wallet" : nowTs >= new Date(i.profitUnlockAt || i.startAt).getTime() ? "Unlocked" : `Unlocks ${fmtDate(i.profitUnlockAt || i.startAt)}`}</span></div>
+                      <div className="marketchart" aria-hidden><Spark points={[100, 102, 101, 104, 103, 100 + i.targetReturnPct]} width={520} height={54} /></div>
+                      <div className="progress profitprogress"><i style={{ width: `${Math.max(0, Math.min(100, ((nowTs - new Date(i.startAt).getTime()) / Math.max(1, new Date(i.profitUnlockAt || i.startAt).getTime() - new Date(i.startAt).getTime())) * 100))}%` }} /></div>
+                      {i.status === "active" && !i.profitMovedAt ? (
+                        <button className="btn gold small" disabled={nowTs < new Date(i.profitUnlockAt || i.startAt).getTime()}
+                          onClick={() => run(() => api("moveProfit", { investmentId: i.id }), "Target profit moved to your wallet.")}>
+                          {nowTs >= new Date(i.profitUnlockAt || i.startAt).getTime() ? `Move ${fmtUsd(i.expectedReturnCents)} profit to wallet` : "Profit locked"}
+                        </button>
+                      ) : i.profitMovedAt ? <span className="small muted">Profit moved {fmtDate(i.profitMovedAt)}. Principal stays until maturity.</span> : null}
+                    </div>
                     <details style={{ marginTop: 12 }}>
                       <summary style={{ fontWeight: 800, cursor: "pointer" }}>Expected monthly breakdown</summary>
                       <div className="tablewrap" style={{ marginTop: 10 }}>
@@ -492,7 +505,7 @@ export default function ClientPanel() {
             <>
               <div className="card" style={{ marginBottom: 20 }}>
                 <h3>List an active investment for transfer</h3>
-                <p className="muted">Another client can buy your position from balance. Ownership moves only after admin approval, and the sale amount is then credited to you.</p>
+                <p className="muted">Another client can buy your position from balance. Ownership moves only after team review, and the sale amount is then credited to you.</p>
                 {active.length ? (
                   <div className="sellgrid">
                     {active.map((i, idx) => {
@@ -533,7 +546,7 @@ export default function ClientPanel() {
                       <p className="muted">Transfer price <b>{fmtUsd(e.priceCents)}</b></p>
                       {e.sellerId === user.id
                         ? <button className="btn small light" onClick={() => run(() => api("exchangeCancel", { listingId: e.id }), "Listing cancelled.")}>Cancel my listing</button>
-                        : <button className="btn small gold" onClick={() => run(() => api("exchangeBuy", { listingId: e.id }), "Payment held. Ownership moves after admin approval.")}>Buy from balance</button>}
+                        : <button className="btn small gold" onClick={() => run(() => api("exchangeBuy", { listingId: e.id }), "Payment held. Ownership moves after team review.")}>Buy from balance</button>}
                     </div>
                   );
                 })}
@@ -655,7 +668,7 @@ export default function ClientPanel() {
                 </div>
                 <div className="card">
                   <h3>Request withdrawal</h3>
-                  <p className="muted">Minimum {fmtUsd(pub.settings.minWithdrawCents)}. Fee {pub.settings.withdrawFeePct}%. {pub.settings.emailVerificationEnabled ? "For your security, every withdrawal needs your authenticator code and a code sent to your email." : "For your security, every withdrawal needs your authenticator code."} The admin approves and pays manually, then records the transaction reference.</p>
+                  <p className="muted">Minimum {fmtUsd(pub.settings.minWithdrawCents)}. Fee {pub.settings.withdrawFeePct}%. {pub.settings.emailVerificationEnabled ? "For your security, every withdrawal needs your authenticator code and a code sent to your email." : "For your security, every withdrawal needs your authenticator code."} Our team reviews and completes it manually.</p>
                   {!user.totpEnabled ? (
                     <div className="notice info">
                       Authenticator protection is not enabled on your account, so withdrawals are locked.
@@ -674,7 +687,7 @@ export default function ClientPanel() {
                     </select></div>
                   <div className="field"><label>Wallet address</label>
                     <input value={withdrawWallet} onChange={(e) => setWithdrawWallet(e.target.value)} placeholder="Your USDT wallet address" />
-                    <span className="small muted">Check the address and network carefully. Withdrawals are paid to this address after admin approval.</span></div>
+                    <span className="small muted">Check the address and network carefully. Withdrawals are paid to this address after team review.</span></div>
                   <div className="formgrid">
                     <div className="field"><label>Authenticator code</label>
                       <input inputMode="numeric" autoComplete="one-time-code" value={withdrawTotp}
@@ -705,7 +718,7 @@ export default function ClientPanel() {
                           walletAddress: withdrawWallet, totpCode: withdrawTotp, emailCode: withdrawEmailCode,
                         });
                         setWithdrawTotp(""); setWithdrawEmailCode("");
-                      }, "Withdrawal verified and sent for admin approval.")}>Verify and request withdrawal</button>
+                      }, "Withdrawal verified and sent for team review.")}>Verify and request withdrawal</button>
                   </div>
                   <h3 style={{ marginTop: 26 }}>Withdrawal history</h3>
                   {(data.withdrawals || []).length ? data.withdrawals.map((w: Any) => (
@@ -740,42 +753,37 @@ export default function ClientPanel() {
           {tab === "Partnership" && (
             <>
               <div className="card" style={{ marginBottom: 20 }}>
-                <h3>Your invitation team and partnership commission</h3>
-                <p className="muted">
-                  Share your invitation link. When a client in your chain completes a paid and activated investment,
-                  commission is credited to your balance for across three partnership circles at the published rates.
-                  First partnership pays {pub.settings.referralRates?.[0] ?? 0}%. Second partnership pays {pub.settings.referralRates?.[1] ?? 0}%. Third partnership pays {pub.settings.referralRates?.[2] ?? 0}%.
-                  {pub.settings.referralEnabled ? "" : " The partnership programme is currently switched off by the team."}
-                </p>
+                <h3>Invitation and partnership</h3>
+                <p className="muted">Direct invited members only. One layer. You earn {pub.settings.invitationPartnershipPct ?? 8}% on approved deposits and activated share purchases.
+                  {pub.settings.referralEnabled ? "" : " Partnership is currently switched off."}</p>
                 <div className="row">
                   <button className="referchip" onClick={copyReferral}><span>Invitation</span><b>{user.referralCode}</b><span aria-hidden>⧉</span></button>
                   <span className="badge goldb">Code {user.referralCode}</span>
                   <span className="badge">{user.clubTier}</span>
                   {data.upline ? <span className="badge navyb">Invited by {data.upline.name} code {data.upline.referralCode}</span> : <span className="badge navyb">You joined directly.</span>}
                 </div>
-                <div className="grid grid4" style={{ marginTop: 20 }}>
-                  <div className="statbox" ><b>{data.teamCounts?.[0] || 0}</b><span>First partnership team</span></div>
-                  <div className="statbox" ><b>{data.teamCounts?.[1] || 0}</b><span>Second partnership team</span></div>
-                  <div className="statbox" ><b>{data.teamCounts?.[2] || 0}</b><span>Third partnership team</span></div>
-                  <div className="statbox" ><b>{fmtUsd(data.totalCommissionCents || 0)}</b><span>Total commission earned</span></div>
+                <div className="grid grid3" style={{ marginTop: 20 }}>
+                  <div className="statbox"><b>{data.teamCounts?.[0] || 0}</b><span>Direct invited members</span></div>
+                  <div className="statbox"><b>{pub.settings.invitationPartnershipPct ?? 8}%</b><span>Partnership percentage</span></div>
+                  <div className="statbox"><b>{fmtUsd(data.totalCommissionCents || 0)}</b><span>Total commission earned</span></div>
                 </div>
               </div>
               <div className="grid grid2" style={{ alignItems: "start" }}>
                 <div className="card">
-                  <h3>Team tree</h3>
+                  <h3>Direct invited members</h3>
                   {(data.team || []).length ? (data.team || []).map((n: Any) => <TeamNode key={n.id} node={n} level={1} />)
-                    : <p className="muted">Clients who register with your link will appear here with their own invitations below them, across three partnership circles.</p>}
+                    : <p className="muted">Direct invited members appear here.</p>}
                 </div>
                 <div className="card">
                   <h3>Commission history</h3>
                   {(data.commissions || []).length ? data.commissions.map((c: Any) => (
                     <div key={c.id} style={{ padding: "11px 0", borderBottom: "1px solid var(--line)" }}>
-                      <div className="spread"><b>{fmtUsd(c.amountCents)}</b><span className="badge navyb">Level {c.level} at {c.ratePct}%</span></div>
+                      <div className="spread"><b>{fmtUsd(c.amountCents)}</b><span className="badge navyb">Direct partnership at {c.ratePct}%</span></div>
                       <p className="small muted" style={{ marginBottom: 0 }}>
-                        From {c.sourceEmail} investment {c.investmentId}. {fmtDate(c.createdAt)}. Status {c.status}.
+                        From {c.sourceEmail}. {c.sourceKind === "deposit" ? "Approved deposit" : "Share purchase"}. {fmtDate(c.createdAt)}. Status {c.status}.
                       </p>
                     </div>
-                  )) : <p className="muted">Commission credits will appear here with the source client, level and rate for every payment.</p>}
+                  )) : <p className="muted">Partnership credits appear here.</p>}
                 </div>
               </div>
             </>
@@ -796,7 +804,7 @@ export default function ClientPanel() {
           )}
 
           {tab === "Profile" && <Profile user={user} data={data} onSave={load} setMsg={setMsg} />}
-          {tab === "Security" && <SecurityPanel user={user} onSave={load} setMsg={setMsg} />}
+          {tab === "Security" && <SecurityPanel user={user} trustedDeviceCount={data.trustedDeviceCount || 0} onSave={load} setMsg={setMsg} />}
                 {buySel ? (
         <div className="sheetback" role="dialog" aria-modal="true" aria-label="Confirm purchase" onClick={() => !buyBusy && setBuySel(null)}>
           <div className="buysheet" onClick={(e) => e.stopPropagation()}>
@@ -960,7 +968,7 @@ function Profile({ user, data, onSave, setMsg }: Any) {
   async function save(submitKyc: boolean) {
     try {
       await api("updateProfile", { ...form, submitKyc });
-      setMsg(submitKyc ? "Profile saved and identity verification submitted for admin review." : "Profile saved.");
+      setMsg(submitKyc ? "Profile saved and identity verification submitted for team review." : "Profile saved.");
       await onSave();
     } catch (e) { setMsg(e instanceof Error ? e.message : "Profile could not be saved."); }
   }
@@ -1002,7 +1010,7 @@ function Profile({ user, data, onSave, setMsg }: Any) {
           </select></div>
       </div>
       <div className="field"><label>Withdrawal wallet address</label><input value={form.walletAddress} onChange={(e) => set("walletAddress", e.target.value)} />
-        <span className="small muted">Check the address carefully. Withdrawals are paid to this address after admin approval.</span></div>
+        <span className="small muted">Check the address carefully. Withdrawals are paid to this address after team review.</span></div>
       <h3 style={{ marginTop: 26 }}>Change password</h3>
       <p className="muted">Use at least 10 characters with letters and numbers. Other sessions are signed out when your password changes.</p>
       <div className="formgrid">
@@ -1061,7 +1069,7 @@ function SupportPanel({ data, run }: Any) {
           <div key={t.id} style={{ borderTop: "1px solid var(--line)", padding: "14px 0" }}>
             <div className="spread"><b>{t.subject}</b><span className="badge navyb">{t.status}</span></div>
             {t.messages.map((m: Any, i: number) => (
-              <p className="small muted" key={i}><b>{m.from === "admin" ? "Support team" : "You"}.</b> {m.body}</p>
+              <p className="small muted" key={i}><b>{m.from !== "client" ? "Support team" : "You"}.</b> {m.body}</p>
             ))}
             {t.status !== "closed" ? (
               <div className="row" style={{ marginTop: 10 }}>
@@ -1080,7 +1088,7 @@ function SupportPanel({ data, run }: Any) {
   );
 }
 
-function SecurityPanel({ user, onSave, setMsg }: Any) {
+function SecurityPanel({ user, trustedDeviceCount = 0, onSave, setMsg }: Any) {
   const [secret, setSecret] = useState("");
   const [otpauth, setOtpauth] = useState("");
   const [qr, setQr] = useState("");
@@ -1105,7 +1113,7 @@ function SecurityPanel({ user, onSave, setMsg }: Any) {
     try {
       await api("confirmTotp", { code });
       setSecret(""); setOtpauth(""); setCode("");
-      setMsg("Authenticator protection enabled. Sign in and withdrawals now need your authenticator code.");
+      setMsg("Authenticator enabled. New devices and withdrawals need a code.");
       await onSave();
     } catch (e) { setMsg(e instanceof Error ? e.message : "The code could not be verified."); }
     setBusy(false);
@@ -1123,10 +1131,9 @@ function SecurityPanel({ user, onSave, setMsg }: Any) {
   return (
     <div className="card" style={{ maxWidth: 760 }}>
       <h3>Account security</h3>
-      <p className="muted">
-        Authenticator protection adds a 6 digit code from your authenticator app to sign in.
-        Every withdrawal also needs this code together with a code sent to your email, so a stolen password alone cannot move your balance.
-      </p>
+      <p className="muted">Code asked on a new device only. This device stays trusted for 30 days. Withdrawal always needs a code.</p>
+      <p><span className="badge navyb">Trusted devices {trustedDeviceCount}</span></p>
+      {trustedDeviceCount ? <button className="btn light small" onClick={async () => { await api("revokeTrustedDevices"); setMsg("Trusted devices revoked. Code will be asked at next sign in."); await onSave(); }}>Revoke trusted devices</button> : null}
       <p>
         <span className={user.totpEnabled ? "badge" : "badge redb"}>
           {user.totpEnabled ? "Authenticator protection enabled" : "Authenticator protection not enabled"}
@@ -1180,7 +1187,7 @@ function CompactShare({ p, balanceCents, onBuy }: Any) {
       {p.image ? <img src={p.image} alt={p.name} /> : null}
       <div className="compactbody">
         <div className="row" style={{ gap: 6 }}>
-          <span className="badge navyb">{p.sector}</span><span className="badge">{p.country}</span>
+          <span className="badge navyb">{p.sector}</span><span className="badge">{p.city ? `${p.city}, ${p.country}` : p.country}</span>{p.topListed ? <span className="badge goldb">Top listed</span> : null}
         </div>
         <h3>{p.name}</h3>
         <p className="small muted" style={{ margin: 0 }}>{p.company}. From {fmtUsd(p.minCents)}. {funded.toFixed(0)}% funded.</p>

@@ -814,3 +814,26 @@ input,select,textarea{color-scheme:dark}
 .strength span{background:rgba(255,255,255,.16)}
 .progressbar{background:rgba(255,255,255,.14)}
 .podiumcard{background:linear-gradient(180deg,rgba(217,180,92,.16),rgba(255,255,255,.04))!important;border:1px solid rgba(217,180,92,.45);color:#ffffff}
+
+/* Premium upgrade: profit unlock, top listed, mobile polish */
+.profitbox{margin-top:16px;padding:16px;border:1px solid rgba(212,175,55,.35);border-radius:18px;background:linear-gradient(145deg,rgba(18,201,140,.10),rgba(212,175,55,.08));transform:perspective(900px) rotateX(1deg);box-shadow:0 18px 40px rgba(0,0,0,.22)}
+.profithead{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+.marketchart{margin:10px 0 4px;overflow:hidden;border-radius:12px;background:rgba(3,12,20,.45)}
+.marketchart svg{width:100%;height:54px;display:block;animation:marketpulse 3.2s ease-in-out infinite;transform-origin:left center}
+@keyframes marketpulse{0%,100%{transform:scaleY(.96);opacity:.88}50%{transform:scaleY(1.04);opacity:1}}
+.profitprogress i{transition:width 1s cubic-bezier(.2,.8,.2,1)}
+.toplistedgrid .projectcard{height:100%}
+@media (max-width:640px){.profitbox{padding:14px;border-radius:16px}.profithead{align-items:flex-start}.toplistedgrid{gap:14px}.hero h1{letter-spacing:-.03em}.card{border-radius:18px}}
+@media (prefers-reduced-motion:reduce){.marketchart svg{animation:none}.profitbox{transform:none}}
+.companyslide{position:relative;overflow:hidden;padding:18px 0;mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+.companyslidetrack{display:flex;gap:14px;width:max-content;animation:companyslide 70s linear infinite}
+.companyslide:hover .companyslidetrack{animation-play-state:paused}
+@keyframes companyslide{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+.companychip{display:inline-flex;align-items:center;gap:10px;padding:10px 16px;border:1px solid rgba(212,175,55,.28);border-radius:999px;background:rgba(10,25,40,.72);backdrop-filter:blur(10px);white-space:nowrap;animation:companyfloat 5s ease-in-out infinite}
+.companychip:nth-child(odd){animation-delay:1.2s}
+@keyframes companyfloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+.companymono{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:linear-gradient(145deg,#123c2e,#0a1928);border:1px solid rgba(212,175,55,.55);color:#e7c877;font-weight:900;font-size:12px}
+.companymono.big{width:46px;height:46px;font-size:14px}
+.companycard{height:100%;padding:20px;border-radius:20px;transition:transform .35s ease,border-color .35s ease}
+.companycard:hover{transform:translateY(-6px) rotateX(2deg);border-color:rgba(212,175,55,.55)}
+@media (prefers-reduced-motion:reduce){.companyslidetrack,.companychip{animation:none}}

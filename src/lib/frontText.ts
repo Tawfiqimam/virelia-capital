@@ -27,6 +27,10 @@ export function cleanInviteText(value: unknown): string {
     [/Platinum Club/gi, "Premier Partner"],
     [/Investor Club/gi, "Membership"],
     [/club tier/gi, "membership"],
+    [/across three partnership circles/gi, "for the direct inviter only"],
+    [/three partnership circles/gi, "one direct partnership layer"],
+    [/second partnership[^.]*\./gi, ""],
+    [/third partnership[^.]*\./gi, ""],
   ];
   for (const [pattern, replacement] of rules) {
     text = text.replace(pattern, (m) => m[0] === m[0].toUpperCase() && m[0] !== m[0].toLowerCase()

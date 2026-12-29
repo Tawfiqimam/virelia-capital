@@ -24,13 +24,13 @@ export default function LoginPage() {
   }
   return (
     <AuthShell title="Welcome back"
-      intro="Sign in to view your balance, portfolio, ranking position and notifications."
+      intro="Balance, portfolio and profit. One panel."
       footer={<>New to the platform? <Link href="/register" style={{ fontWeight: 800, color: "var(--emerald2)" }}>Open a client account</Link></>}>
       <div className="field"><label>Email address</label>
         <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" placeholder="you@example.com" /></div>
       <PasswordField label="Password" value={password} onChange={setPassword} autoComplete="current-password" onEnter={submit} />
-      <div className="field"><label>Authenticator code if protection is enabled on your account</label>
-        <input inputMode="numeric" value={totp} onChange={(e) => setTotp(e.target.value)} placeholder="6 digit code" /></div>
+      <div className="field"><label>Authenticator code, new device only</label>
+        <input inputMode="numeric" value={totp} onChange={(e) => setTotp(e.target.value)} placeholder="Trusted device needs no code" /></div>
       {msg ? <div className={busy ? "notice info" : "notice bad"}>{msg}</div> : null}
       <button className="btn gold" style={{ width: "100%" }} disabled={busy} onClick={submit}>
         {busy ? "Signing in" : "Sign in to my panel"}

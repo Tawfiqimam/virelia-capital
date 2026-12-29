@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, BarChart3, BellRing, Landmark, RefreshCcw, ShieldCheck, Trophy, Users, Wallet } from "lucide-react";
 import { currentUser, publicView } from "@/lib/server";
-import { Change, CountUp, LogoMark, ProjectCard, Reveal, Spark } from "@/components/ui";
+import { Change, CompanySlide, CountUp, LogoMark, ProjectCard, Reveal, Spark } from "@/components/ui";
 import { fmtUsd } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -10,9 +10,10 @@ export default async function HomePage() {
   const { state, user } = await currentUser();
   const pub = publicView(state);
   const s = pub.settings;
-  const featured = pub.projects.filter((p) => p.featured && p.status === "open").slice(0, 3);
-  const shown = featured.length ? featured : pub.projects.filter((p) => p.status === "open").slice(0, 3);
+  const featured = pub.projects.filter((p) => (p.topListed || p.featured) && p.status === "open").slice(0, 4);
+  const shown = featured.length ? featured : pub.projects.filter((p) => p.status === "open").slice(0, 4);
   const gainers = [...pub.stocks].sort((a, b) => b.changePct - a.changePct).slice(0, 4);
+  const topCompanies = [...pub.stocks].sort((a, b) => (a.rankOrder || 100) - (b.rankOrder || 100)).slice(0, 8);
   const sectors = new Set(pub.projects.map((p) => p.sector)).size;
   return (
     <>
@@ -37,9 +38,7 @@ export default async function HomePage() {
               <div><b><CountUp value={pub.stats.activeProjects} /></b><span>Open projects</span></div>
               <div><b><CountUp value={pub.stats.totalInvestedCents} money /></b><span>Total invested</span></div>
             </div>
-            <p className="small muted" style={{ marginTop: 16 }}>
-              Investment starts from $1,000. Secure checkout inside your client panel. Target returns are objectives for each term and are not guaranteed.
-            </p>
+<p className="small muted" style={{ marginTop: 16 }}>From $1,000. Profit unlocks after {s.profitUnlockDays} days. Target return is not guaranteed.</p>
           </div>
           <div className="herocollage reveal" aria-hidden>
             <div className="collagemain">
@@ -49,14 +48,14 @@ export default async function HomePage() {
               <div className="collagecard collagea">
                 <img src={shown[1].image} alt="" />
                 <b>{shown[1].name}</b>
-                <span>{shown[1].sector} {shown[1].country}</span>
+                <span>{shown[1].city ? `${shown[1].city}, ` : ""}{shown[1].country}</span>
               </div>
             ) : null}
             {shown[2] ? (
               <div className="collagecard collageb">
                 <img src={shown[2].image} alt="" />
                 <b>{shown[2].name}</b>
-                <span>{shown[2].sector} {shown[2].country}</span>
+                <span>{shown[2].city ? `${shown[2].city}, ` : ""}{shown[2].country}</span>
               </div>
             ) : null}
             <div className="floatcard herofloat">
@@ -68,6 +67,28 @@ export default async function HomePage() {
         </div>
       </section>
 
+      <CompanySlide stocks={pub.stocks} />
+      <section className="section" style={{ paddingBottom: 10 }}>
+        <div className="wrap">
+          <div className="spread">
+            <div><div className="kicker">Top Ranking</div><h2>Top listed financial companies</h2>
+            <p className="muted">Market reference only. Reference prices, checked listing data.</p></div>
+            <Link href="/market" className="btn light">Market terminal <ArrowRight size={16} /></Link>
+          </div>
+          <div className="grid grid4 companygrid" style={{ marginTop: 24 }}>
+            {topCompanies.map((st, i) => (
+              <Reveal key={st.id} delay={i * 70}><div className="glass companycard">
+                <div className="spread"><span className="companymono big">{st.ticker.slice(0, 2)}</span><span className="badge goldb">Rank {i + 1}</span></div>
+                <h3>{st.company}</h3>
+                <p className="small muted">{st.ticker} · {st.exchange} · {st.sector}</p>
+                <p className="small muted">{st.location || st.country}</p>
+                <div className="spread"><b>{st.priceCents > 0 ? fmtUsd(st.priceCents) : "Price updating"}</b><Change pct={st.changePct} /></div>
+                {st.listingChecked ? <span className="badge">Listing data checked</span> : null}
+              </div></Reveal>
+            ))}
+          </div>
+        </div>
+      </section>
       <section className="counterband">
         <div className="wrap countergrid">
           <Reveal><div className="counter"><b><CountUp value={pub.stats.activeProjects} /></b><span>Open share projects</span><p>Across {sectors} sectors with clear terms</p></div></Reveal>
@@ -81,16 +102,14 @@ export default async function HomePage() {
         <div className="wrap">
           <div className="spread">
             <div>
-              <div className="kicker">Share Projects</div>
-              <h2>Featured projects open for investment</h2>
-              <p className="muted" style={{ maxWidth: 680 }}>
-                Every project page shows the company, sector, country, funding progress, backer count and the target return for each term before you commit capital.
-              </p>
+              <div className="kicker">Top Listed</div>
+              <h2>Top listed shares</h2>
+<p className="muted">Location, profit target and funding progress. Clear and short.</p>
             </div>
             <Link href="/projects" className="btn light">View all projects <ArrowRight size={16} /></Link>
           </div>
           {shown.length ? (
-            <div className="grid grid3" style={{ marginTop: 28 }}>
+            <div className="grid grid4 toplistedgrid" style={{ marginTop: 28 }}>
               {shown.map((p, i) => <Reveal key={p.id} delay={i * 110}><ProjectCard p={p} /></Reveal>)}
             </div>
           ) : (
@@ -106,10 +125,8 @@ export default async function HomePage() {
       <section className="section dark">
         <div className="wrap">
           <div className="kicker">Stock Market</div>
-          <h2>Follow leading companies from one terminal</h2>
-          <p className="muted" style={{ maxWidth: 700 }}>
-            Track major listed companies, save your own watchlist inside the client panel and compare movement across the market before you allocate capital.
-          </p>
+          <h2>Market terminal</h2>
+<p className="muted">Leading companies. Live style watchlist.</p>
           <div className="grid grid4" style={{ marginTop: 28 }}>
             {gainers.map((st) => (
               <div className="glass marketcard" key={st.id}>
@@ -128,8 +145,8 @@ export default async function HomePage() {
       <section className="section">
         <div className="wrap">
           <div className="kicker">How It Works</div>
-          <h2>From account to settlement in four clear steps</h2>
-          <p className="muted" style={{ maxWidth: 820 }}>{s.aboutText}</p>
+          <h2>Four clear steps</h2>
+          
           <div className="grid grid4" style={{ marginTop: 28 }}>
             {(s.howSteps || []).map((step, idx) => {
               const icons = [Users, BarChart3, Wallet, Landmark];

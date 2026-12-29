@@ -16,6 +16,7 @@ export interface Settings {
   resendKeyEnc: string; emailFrom: string; emailVerificationEnabled: boolean;
   checkoutMode: "qr" | "hosted"; enableBep20: boolean; enableTrc20: boolean; paymentLifetimeMinutes: number;
   referralEnabled: boolean; referralRates: number[]; referralMinInvestmentCents: number;
+  profitUnlockDays: number; invitationPartnershipPct: number;
   clubTiers: { name: string; minInvestedCents: number }[];
   aboutText: string; howSteps: { title: string; text: string }[];
   footerText: string; socialLinks: Record<string, string>;
@@ -37,7 +38,7 @@ export interface User {
   createdAt: string;
 }
 export interface Project {
-  id: string; name: string; company: string; ticker: string; sector: string; country: string;
+  id: string; name: string; company: string; ticker: string; sector: string; country: string; city: string; topListed: boolean;
   image: string; description: string;
   minCents: number; maxCents: number; allocationCents: number;
   returnsByTerm: Record<string, number>; enabledTerms: number[]; riskLevel: "Low" | "Medium" | "High";
@@ -47,6 +48,7 @@ export interface Project {
 export interface Stock {
   id: string; ticker: string; company: string; exchange: string; sector: string; country: string;
   priceCents: number; changePct: number; points: number[]; image: string;
+  location: string; rankOrder: number; visible: boolean; listingChecked: boolean;
   status: "open" | "paused" | "draft" | "archived";
 }
 export interface Investment {
@@ -56,6 +58,7 @@ export interface Investment {
   status: "active" | "settled" | "cancelled";
   source: "balance" | "oxapay" | "auto" | "exchange";
   paymentId: string; settledAt: string; payoutCents: number;
+  profitMovedCents: number; profitMovedAt: string;
 }
 export interface Payment {
   id: string; userId: string; kind: "deposit" | "investment";
@@ -96,7 +99,7 @@ export interface Faq { id: string; q: string; a: string }
 export interface AuditEntry { id: string; actor: string; action: string; detail: string; createdAt: string }
 export interface Commission {
   id: string; earnerId: string; sourceUserId: string; investmentId: string;
-  level: number; ratePct: number; amountCents: number;
+  level: number; ratePct: number; amountCents: number; sourceKind?: "investment" | "deposit";
   status: "credited" | "reversed"; createdAt: string; reversedAt: string;
 }
 export interface InvestorSpotlight {
@@ -113,6 +116,7 @@ export interface SupportTicket {
   createdAt: string; updatedAt: string;
 }
 export interface Session { tokenHash: string; userId: string; expiresAt: string }
+export interface TrustedDevice { id: string; userId: string; tokenHash: string; label: string; createdAt: string; lastUsedAt: string; expiresAt: string }
 export interface EmailCode {
   id: string; purpose: "register" | "withdraw";
   email: string; userId: string; codeHash: string;
@@ -129,7 +133,7 @@ export interface State {
   notifications: Notification[]; updates: ProjectUpdate[]; questions: Question[];
   announcements: Announcement[]; faqs: Faq[]; audit: AuditEntry[]; commissions: Commission[]; tickets: SupportTicket[]; spotlights: InvestorSpotlight[]; partners: PartnerCompany[];
   loginHistory: { id: string; userId: string; email: string; ip: string; success: boolean; at: string }[];
-  sessions: Session[]; emailCodes: EmailCode[];
+  sessions: Session[]; emailCodes: EmailCode[]; trustedDevices: TrustedDevice[];
   ownerRecovery: { usedAt: string; attempts: number; lockedUntil: string };
 }
 
@@ -196,7 +200,7 @@ export function startInvestment(
     termMonths, targetReturnPct: pct,
     expectedReturnCents: targetReturnCents(amountCents, pct),
     startAt, maturityAt: addMonths(startAt, termMonths),
-    status: "active", source, paymentId, settledAt: "", payoutCents: 0,
+    status: "active", source, paymentId, settledAt: "", payoutCents: 0, profitMovedCents: 0, profitMovedAt: "",
   };
   state.investments.unshift(inv);
   notify(state, user.id, "Investment started",
@@ -206,39 +210,78 @@ export function startInvestment(
 }
 
 /**
- * Three level referral commission. When an investment is paid and activated,
- * the direct referrer earns level 1, their referrer earns level 2 and the
- * next upline earns level 3, each at the admin set rate for that level.
- * A per client override on the earning client replaces the platform rates.
+ * Direct invitation partnership commission, one layer only. When an invited
+ * member investment is activated, only the direct inviter earns, at the
+ * dynamic partnership percentage set in owner settings. Historical
+ * multi layer commissions already credited are untouched.
  */
+export function partnershipRatePct(state: State, earner: User): number {
+  if (earner.commissionOverride && earner.commissionOverride.length) return Number(earner.commissionOverride[0] || 0);
+  return Number(state.settings.invitationPartnershipPct ?? 8);
+}
+function creditPartnership(state: State, investor: User, amountBaseCents: number, refId: string, sourceKind: "investment" | "deposit") {
+  if (!state.settings.referralEnabled || !investor.referredBy) return;
+  if (state.commissions.some((c) => c.investmentId === refId && c.sourceKind === sourceKind && c.status === "credited")) return;
+  const earner = state.users.find((u) => u.id === investor.referredBy);
+  if (!earner || earner.id === investor.id || earner.blocked) return;
+  const ratePct = partnershipRatePct(state, earner);
+  const amountCents = targetReturnCents(amountBaseCents, ratePct);
+  if (amountCents <= 0) return;
+  state.commissions.unshift({
+    id: uid("com"), earnerId: earner.id, sourceUserId: investor.id,
+    investmentId: refId, level: 1, ratePct, amountCents, sourceKind,
+    status: "credited", createdAt: nowIso(), reversedAt: "",
+  });
+  credit(state, earner, amountCents, "partnership_commission", refId,
+    `Direct partnership commission at ${ratePct}% from invited member ${sourceKind}`);
+  notify(state, earner.id, "Partnership commission credited",
+    `${fmtUsd(amountCents)} direct partnership commission was credited to your wallet.`);
+}
 export function payReferralCommissions(state: State, investor: User, investment: Investment) {
   investor.firstPaidDone = true;
-  if (!state.settings.referralEnabled) return;
   if (investment.amountCents < state.settings.referralMinInvestmentCents) return;
-  let uplineId = investor.referredBy;
-  const seen = new Set<string>([investor.id]);
-  for (let level = 1; level <= 3 && uplineId; level++) {
-    const earner = state.users.find((u) => u.id === uplineId);
-    if (!earner || seen.has(earner.id)) break;
-    seen.add(earner.id);
-    const rates = earner.commissionOverride && earner.commissionOverride.length === 3
-      ? earner.commissionOverride : state.settings.referralRates;
-    const ratePct = Number(rates[level - 1] || 0);
-    const amountCents = targetReturnCents(investment.amountCents, ratePct);
-    if (!earner.blocked && amountCents > 0) {
-      const commission: Commission = {
-        id: uid("com"), earnerId: earner.id, sourceUserId: investor.id,
-        investmentId: investment.id, level, ratePct, amountCents,
-        status: "credited", createdAt: nowIso(), reversedAt: "",
-      };
-      state.commissions.unshift(commission);
-      credit(state, earner, amountCents, "referral_commission", investment.id,
-        `Level ${level} commission at ${ratePct}% from ${investor.email} investment ${investment.id}`);
-      notify(state, earner.id, "Partnership commission credited",
-        `${fmtUsd(amountCents)} level ${level} commission was credited to your balance.`);
-    }
-    uplineId = earner.referredBy;
+  creditPartnership(state, investor, investment.amountCents, investment.id, "investment");
+}
+/** Direct partnership percentage on an approved invited member deposit. */
+export function payDepositPartnership(state: State, depositor: User, amountCents: number, depositId: string) {
+  if (amountCents < state.settings.minDepositCents) return;
+  creditPartnership(state, depositor, amountCents, depositId, "deposit");
+}
+
+/** Profit unlock moment for a purchased share. */
+export function profitUnlockAt(state: State, inv: Investment): string {
+  const days = Math.max(0, Number(state.settings.profitUnlockDays ?? 7));
+  return new Date(new Date(inv.startAt).getTime() + days * 864e5).toISOString();
+}
+/**
+ * Move target profit to wallet once, after the unlock day. Principal stays
+ * invested until maturity, and maturity settlement pays principal plus any
+ * remaining profit only, so profit is never paid twice.
+ */
+export function moveProfitToWallet(state: State, user: User, investmentId: string, nowMs = Date.now()): Investment {
+  const inv = state.investments.find((i) => i.id === investmentId && i.userId === user.id);
+  if (!inv) throw new Error("Purchased share not found.");
+  if (inv.status !== "active") throw new Error("Only an active purchased share can move profit to wallet.");
+  if (inv.profitMovedAt || inv.profitMovedCents > 0) throw new Error("Profit for this share was already moved to your wallet.");
+  const unlockAt = profitUnlockAt(state, inv);
+  if (nowMs < new Date(unlockAt).getTime()) {
+    throw new Error(`Profit unlocks on ${unlockAt.slice(0, 10)}. Please wait until the unlock day.`);
   }
+  const amount = Math.max(0, inv.expectedReturnCents - (inv.profitMovedCents || 0));
+  if (amount <= 0) throw new Error("There is no target profit to move for this share.");
+  inv.profitMovedCents = amount;
+  inv.profitMovedAt = new Date(nowMs).toISOString();
+  const project = state.projects.find((p) => p.id === inv.projectId);
+  credit(state, user, amount, "profit_unlock", inv.id,
+    `Target profit moved to wallet from ${project?.name || "purchased share"}`);
+  notify(state, user.id, "Profit moved to wallet",
+    `${fmtUsd(amount)} target profit from ${project?.name || "your share"} is now in your wallet. Principal stays invested until maturity.`);
+  audit(state, user.email, "profit_move_wallet", `${inv.id} ${fmtUsd(amount)} target profit moved to wallet after unlock.`);
+  return inv;
+}
+/** Default maturity payout with no double profit. */
+export function settlementPayoutCents(inv: Investment): number {
+  return inv.amountCents + Math.max(0, inv.expectedReturnCents - (inv.profitMovedCents || 0));
 }
 
 /** Reverse commissions when the source investment is cancelled or refunded. */
@@ -250,9 +293,9 @@ export function reverseCommissions(state: State, investment: Investment) {
     commission.reversedAt = nowIso();
     if (!earner) continue;
     credit(state, earner, -commission.amountCents, "commission_reversal", investment.id,
-      `Level ${commission.level} commission reversed because investment ${investment.id} was cancelled`);
+      `Partnership commission reversed because investment ${investment.id} was cancelled`);
     notify(state, earner.id, "Partnership commission reversed",
-      `${fmtUsd(commission.amountCents)} level ${commission.level} commission was reversed because the source investment was cancelled.`);
+      `${fmtUsd(commission.amountCents)} partnership commission was reversed because the source investment was cancelled.`);
     if (earner.balanceCents < 0) {
       audit(state, "system", "commission_reversal_shortfall",
         `${earner.email} balance is ${earner.balanceCents} cents after reversing commission ${commission.id}. Admin review required.`);
@@ -286,6 +329,7 @@ export function applyPaidPayment(state: State, payment: Payment, paidAt = nowIso
     }
   } else {
     notify(state, user.id, "Deposit credited", `${fmtUsd(payment.amountCents)} added to your balance.`);
+    payDepositPartnership(state, user, payment.amountCents, payment.id);
     runAutoInvest(state, user);
   }
   return true;
@@ -344,19 +388,20 @@ export function seedState(): State {
     description: "A structured share project with a defined term, a published target return for every term and full tracking inside the client panel from the day your investment is confirmed until settlement at maturity.",
     minCents: 100000, maxCents: 10000000, allocationCents: 50000000,
     returnsByTerm: termReturns(2, 4.2, 6.5, 9, 11.5, 14), enabledTerms: [1, 2, 3, 4, 5, 6], riskLevel: "Medium",
-    featured: false, sortOrder: 100, status: "open", createdAt: t, ...p,
+    featured: false, city: "", topListed: false, sortOrder: 100, status: "open", createdAt: t, ...p,
   });
-  const stock = (ticker: string, company: string, exchange: string, sector: string, priceCents: number, changePct: number, points: number[]): Stock => ({
-    id: `stk_${ticker.toLowerCase()}`, ticker, company, exchange, sector, country: "United States",
-    priceCents, changePct, points, image: "", status: "open",
+  const stock = (ticker: string, company: string, exchange: string, sector: string, priceCents: number, changePct: number, points: number[],
+    location = "New York, United States", rankOrder = 100): Stock => ({
+    id: `stk_${ticker.toLowerCase().replace(/[^a-z0-9]/g, "")}`, ticker, company, exchange, sector, country: "United States",
+    priceCents, changePct, points, image: "", status: "open", location, rankOrder, visible: true, listingChecked: true,
   });
   return {
     _version: 1,
     settings: {
       siteName: "Virelia Capital", logoText: "Virelia Capital",
-      tagline: "Global share projects and market access in one professional panel.",
+      tagline: "Global shares. Clear terms. Premium panel.",
       heroTitle: "Invest in global share projects with a clear term and a clear panel.",
-      heroSub: "Choose a project, pick a term from 1 month to 6 months, confirm through secure checkout, and track everything from your client dashboard. Target returns are set per project and are never guaranteed.",
+      heroSub: "Choose a share. Pick a term. Track profit in your panel.",
       heroImage: "/images/hero-exchange.webp",
       supportEmail: "support@vireliacapital.com",
       minDepositCents: 100000, minWithdrawCents: 10000, minInvestmentCents: 100000, withdrawFeePct: 1,
@@ -365,7 +410,8 @@ export function seedState(): State {
       manualDepositBep20Address: "", manualDepositTrc20Address: "",
       manualDepositInstructions: "Send USDT to the address for your chosen network, then submit the amount and transaction hash here. Your wallet balance is credited after our team confirms the transfer.",
       resendKeyEnc: "", emailFrom: "", emailVerificationEnabled: false, checkoutMode: "qr", enableBep20: true, enableTrc20: true, paymentLifetimeMinutes: 60,
-      referralEnabled: true, referralRates: [5, 3, 2], referralMinInvestmentCents: 100000,
+      referralEnabled: true, referralRates: [8, 0, 0], referralMinInvestmentCents: 100000,
+      profitUnlockDays: 7, invitationPartnershipPct: 8,
       clubTiers: [
         { name: "Member", minInvestedCents: 0 },
         { name: "Partner", minInvestedCents: 500000 },
@@ -384,35 +430,35 @@ export function seedState(): State {
       sectors: ["Real Estate", "Healthcare", "Hospitality", "Energy", "Technology", "Finance", "Agriculture"],
       registrationEnabled: true, requireKycInvest: false, rankingEnabled: true, rankingLimit: 10,
       legalPages: {
-        terms: "## Account\nYou must provide accurate information when you open a client account and keep your profile current. You are responsible for activity under your account and for keeping your password private.\n\n## Investments\nWhen you invest in a share project you choose the amount and a term from the options published on the project page. The term begins on the day your investment is confirmed or the day balance is committed. The target return is an objective and is not guaranteed. At maturity our team approves the payout amount to your balance.\n\n## Transfers and balance\nDeposits and investment transfers are confirmed through secure checkout inside your client panel. Balance is credited only after your transfer is confirmed. Every balance movement is recorded in your ledger.\n\n## Withdrawals\nYou may request withdrawal of available balance to a digital wallet address you control. Our team reviews each request and completes approved withdrawals manually, recording the transaction reference in your panel.\n\n## Partnership commission\nCommission is credited under the published rates when an invited client investment is paid and activated, across three partnership circles. Commission can be reversed when the source investment is cancelled or refunded.",
+        terms: "## Account\nYou must provide accurate information when you open a client account and keep your profile current. You are responsible for activity under your account and for keeping your password private.\n\n## Investments\nWhen you invest in a share project you choose the amount and a term from the options published on the project page. The term begins on the day your investment is confirmed or the day balance is committed. The target return is an objective and is not guaranteed. At maturity our team approves the payout amount to your balance.\n\n## Transfers and balance\nDeposits and investment transfers are confirmed through secure checkout inside your client panel. Balance is credited only after your transfer is confirmed. Every balance movement is recorded in your ledger.\n\n## Withdrawals\nYou may request withdrawal of available balance to a digital wallet address you control. Our team reviews each request and completes approved withdrawals manually, recording the transaction reference in your panel.\n\n## Partnership commission\nCommission is credited under the published rates when an invited client investment is paid and activated, for the direct inviter only, one partnership layer. Commission can be reversed when the source investment is cancelled or refunded.",
         privacy: "## Information we collect\nAccount information such as your name, email address, country, phone number, wallet address and identity details you choose to submit for verification. Platform records such as deposits, investments, ledger entries, withdrawal requests, support messages and sign in sessions needed to operate your account securely.\n\n## How information is used\nInformation is used to operate your account, process secure transfers, settle investments, review withdrawals, answer support messages, prevent fraud and meet legal obligations.\n\n## Security\nPasswords are stored as strong one way hashes. Sessions use protected cookies. Checkout credentials are stored encrypted on the server and is never shown in full in the browser.\n\n## Sharing\nPersonal information is not sold. It is shared only with service providers needed to run the platform or when disclosure is required by law.\n\n## Your choices\nYou can update your profile in the client panel at any time. For access, correction or deletion requests, contact support.",
         risk: "## Capital is at risk\nInvestments involve risk. The value of a share project can fall and you may receive back less than the amount you invested. Only invest money you can afford to commit for the full term you choose.\n\n## Target returns are not guaranteed\nEach project publishes a target return for every term. A target is an objective based on the project plan. It is not a promise and not a guaranteed payout. At maturity our team reviews the project result and approves the settlement amount.\n\n## Liquidity and term commitment\nCapital committed to a project is normally held until the end of the chosen term. Early exit is not promised. The internal Exchange allows a client to list an active investment for transfer, and ownership moves only after team review. A buyer may not be found.\n\n## Transfer safety\nFollow the instructions shown inside your client panel exactly and send the exact amount shown. Sending to the wrong address can lose funds permanently. Balance is credited only after your transfer is confirmed.\n\n## Market reference prices\nThe stock market section is a watchlist with reference prices maintained by our team. Company names are shown for market reference only and do not imply affiliation or endorsement.\n\n## Regulation and advice\nNothing on this website is personal investment advice or a recommendation for your individual circumstances. You are responsible for confirming that using this platform is lawful where you live.",
       },
     },
-    users: [], sessions: [], emailCodes: [],
+    users: [], sessions: [], emailCodes: [], trustedDevices: [],
     ownerRecovery: { usedAt: "", attempts: 0, lockedUntil: "" },
     projects: [
-      proj({ name: "Meridian Tower Residences", company: "Meridian Property Trust", ticker: "MTR", sector: "Real Estate", country: "United Kingdom", image: "/images/residence.webp", featured: true, riskLevel: "Low", returnsByTerm: termReturns(1.8, 3.8, 5.8, 8, 10.4, 13),
+      proj({ name: "Meridian Tower Residences", company: "Meridian Property Trust", ticker: "MTR", city: "London", sector: "Real Estate", country: "United Kingdom", image: "/images/residence.webp", featured: true, topListed: true, riskLevel: "Low", returnsByTerm: termReturns(1.8, 3.8, 5.8, 8, 10.4, 13),
         description: "Premium residential tower in a prime city district with long lease corporate tenants and professional building management. Capital funds acquisition and phased refurbishment of income producing units. Rental income is collected monthly and reported to investors through project updates." }),
-      proj({ name: "Harbour View Commercial Building", company: "Northgate Estates Group", ticker: "HVCB", sector: "Real Estate", country: "United Arab Emirates", image: "/images/tower.jpg", featured: true, riskLevel: "Medium", returnsByTerm: termReturns(2, 4.2, 6.5, 9, 11.5, 14),
+      proj({ name: "Harbour View Commercial Building", company: "Northgate Estates Group", ticker: "HVCB", city: "Dubai", sector: "Real Estate", country: "United Arab Emirates", image: "/images/tower.jpg", featured: true, topListed: true, riskLevel: "Medium", returnsByTerm: termReturns(2, 4.2, 6.5, 9, 11.5, 14),
         description: "Grade A office and retail building in a waterfront business district. Anchor tenants hold multi year leases and service charges are managed by an established facilities team. The project targets steady rental yield with capital discipline at every term end." }),
-      proj({ name: "Garden Court Apartment Portfolio", company: "Alder Living Partners", ticker: "GCAP", sector: "Real Estate", country: "Germany", image: "/images/skyline.webp", riskLevel: "Low", returnsByTerm: termReturns(1.6, 3.4, 5.2, 7.2, 9.4, 12),
+      proj({ name: "Garden Court Apartment Portfolio", company: "Alder Living Partners", ticker: "GCAP", city: "Berlin", sector: "Real Estate", country: "Germany", image: "/images/skyline.webp", riskLevel: "Low", returnsByTerm: termReturns(1.6, 3.4, 5.2, 7.2, 9.4, 12),
         description: "A portfolio of modern apartment buildings in growing commuter districts. Occupancy is supported by employer demand and a dedicated letting team. Capital is allocated across several buildings so income does not depend on a single property." }),
-      proj({ name: "City Centre Hotel and Residences", company: "Meridian Hospitality Group", ticker: "CCHR", sector: "Hospitality", country: "United Kingdom", image: "/images/tower.jpg", riskLevel: "Medium", returnsByTerm: termReturns(2.1, 4.4, 6.8, 9.4, 12, 15),
+      proj({ name: "City Centre Hotel and Residences", company: "Meridian Hospitality Group", ticker: "CCHR", city: "London", sector: "Hospitality", country: "United Kingdom", image: "/images/tower.jpg", riskLevel: "Medium", returnsByTerm: termReturns(2.1, 4.4, 6.8, 9.4, 12, 15),
         description: "Hotel rooms and serviced residences in a central business and leisure district. Revenue comes from nightly stays, corporate contracts and long stay residents. Professional operators manage pricing, staffing and guest services." }),
-      proj({ name: "Alder General Hospital Expansion", company: "Alder Health Ventures", ticker: "AGHE", sector: "Healthcare", country: "United Kingdom", image: "/images/hospital.jpg", featured: true, riskLevel: "Low", returnsByTerm: termReturns(1.9, 4, 6.2, 8.6, 11, 13.5),
+      proj({ name: "Alder General Hospital Expansion", company: "Alder Health Ventures", ticker: "AGHE", city: "Manchester", sector: "Healthcare", country: "United Kingdom", image: "/images/hospital.jpg", featured: true, topListed: true, riskLevel: "Low", returnsByTerm: termReturns(1.9, 4, 6.2, 8.6, 11, 13.5),
         description: "Expansion of a general hospital with new surgical suites, diagnostic imaging and outpatient clinics. Demand is supported by insurer contracts and regional patient flow. Capital is released in stages against construction and equipment milestones." }),
-      proj({ name: "Nova Specialist Clinics Network", company: "Nova Care Holdings", ticker: "NSCN", sector: "Healthcare", country: "Singapore", image: "/images/hospital.jpg", riskLevel: "Medium", returnsByTerm: termReturns(2.2, 4.6, 7.1, 9.8, 12.6, 15.5),
+      proj({ name: "Nova Specialist Clinics Network", company: "Nova Care Holdings", ticker: "NSCN", city: "Singapore", sector: "Healthcare", country: "Singapore", image: "/images/hospital.jpg", riskLevel: "Medium", returnsByTerm: termReturns(2.2, 4.6, 7.1, 9.8, 12.6, 15.5),
         description: "A network of specialist clinics covering cardiology, orthopaedics and preventive health screening. Revenue is earned from consultations, procedures and corporate health programmes across established city locations." }),
-      proj({ name: "MedBridge Diagnostics Centres", company: "MedBridge Health Group", ticker: "MBDC", sector: "Healthcare", country: "United States", image: "/images/trading-desk.jpg", riskLevel: "Medium", returnsByTerm: termReturns(2, 4.3, 6.6, 9.1, 11.8, 14.5),
+      proj({ name: "MedBridge Diagnostics Centres", company: "MedBridge Health Group", ticker: "MBDC", city: "New York", sector: "Healthcare", country: "United States", image: "/images/trading-desk.jpg", riskLevel: "Medium", returnsByTerm: termReturns(2, 4.3, 6.6, 9.1, 11.8, 14.5),
         description: "Diagnostic centres providing laboratory testing, imaging and health assessments for hospitals, insurers and employers. Long term service contracts provide visibility on monthly revenue." }),
-      proj({ name: "Saffron Table Restaurant Group", company: "Saffron Hospitality Holdings", ticker: "STRG", sector: "Hospitality", country: "United Arab Emirates", image: "/images/restaurant.jpg", featured: true, riskLevel: "Medium", returnsByTerm: termReturns(2.3, 4.8, 7.4, 10.2, 13.1, 16),
+      proj({ name: "Saffron Table Restaurant Group", company: "Saffron Hospitality Holdings", ticker: "STRG", city: "Dubai", sector: "Hospitality", country: "United Arab Emirates", image: "/images/restaurant.jpg", featured: true, topListed: true, riskLevel: "Medium", returnsByTerm: termReturns(2.3, 4.8, 7.4, 10.2, 13.1, 16),
         description: "Premium restaurants in high footfall dining districts with private dining, events and delivery revenue. Central kitchen operations and trained service teams keep quality consistent across every location." }),
-      proj({ name: "Azure Bay Resort and Dining", company: "Azure Hospitality Partners", ticker: "ABRD", sector: "Hospitality", country: "Maldives", image: "/images/restaurant.jpg", riskLevel: "High", returnsByTerm: termReturns(2.6, 5.4, 8.3, 11.4, 14.6, 18),
+      proj({ name: "Azure Bay Resort and Dining", company: "Azure Hospitality Partners", ticker: "ABRD", city: "Malé", sector: "Hospitality", country: "Maldives", image: "/images/restaurant.jpg", riskLevel: "High", returnsByTerm: termReturns(2.6, 5.4, 8.3, 11.4, 14.6, 18),
         description: "Beach resort villas, restaurants and leisure facilities serving international holiday and celebration bookings. Revenue is seasonal and managed through advance reservations, tour partners and premium dining packages." }),
-      proj({ name: "Global Clean Energy Share Project", company: "Northgate Energy Holdings", ticker: "GCEN", sector: "Energy", country: "United States", image: "/images/skyline.webp", riskLevel: "Medium", returnsByTerm: termReturns(2, 4.2, 6.5, 9, 11.5, 14),
+      proj({ name: "Global Clean Energy Share Project", company: "Northgate Energy Holdings", ticker: "GCEN", city: "Houston", sector: "Energy", country: "United States", image: "/images/skyline.webp", riskLevel: "Medium", returnsByTerm: termReturns(2, 4.2, 6.5, 9, 11.5, 14),
         description: "Capital is allocated across contracted solar and storage assets in North America and Europe. Revenue comes from long term power purchase agreements with utilities and large commercial buyers." }),
-      proj({ name: "AI Infrastructure Growth Project", company: "Helios Compute Group", ticker: "AICG", sector: "Technology", country: "United States", image: "/images/trading-desk.jpg", riskLevel: "High", returnsByTerm: termReturns(2.5, 5.2, 8, 11, 14, 17),
+      proj({ name: "AI Infrastructure Growth Project", company: "Helios Compute Group", ticker: "AICG", city: "Austin", sector: "Technology", country: "United States", image: "/images/trading-desk.jpg", riskLevel: "High", returnsByTerm: termReturns(2.5, 5.2, 8, 11, 14, 17),
         description: "This project funds data centre capacity, graphics processing clusters and power infrastructure leased to enterprise clients under multi year contracts. Demand is driven by artificial intelligence workloads in cloud services and research." }),
     ],
     stocks: [
@@ -422,7 +468,19 @@ export function seedState(): State {
       stock("TSLA", "Tesla, Inc.", "NASDAQ", "Automotive", 39402, 0.47, [391.54, 392.16, 394.02]),
       stock("AMZN", "Amazon.com, Inc.", "NASDAQ", "Consumer", 27324, 0.15, [269.1, 272.83, 273.24]),
       stock("GOOGL", "Alphabet Inc.", "NASDAQ", "Technology", 28942, -0.17, [286.4, 289.92, 289.42]),
-      stock("META", "Meta Platforms, Inc.", "NASDAQ", "Technology", 73022, -0.25, [722.6, 732.04, 730.22]),
+      stock("META", "Meta Platforms, Inc.", "NASDAQ", "Technology", 73022, -0.25, [722.6, 732.04, 730.22], "Menlo Park, United States", 7),
+      stock("JPM", "JPMorgan Chase", "NYSE", "Banking", 0, 0, [], "New York, United States", 1),
+      stock("BAC", "Bank of America", "NYSE", "Banking", 0, 0, [], "Charlotte, United States", 2),
+      stock("GS", "Goldman Sachs", "NYSE", "Investment Banking", 0, 0, [], "New York, United States", 3),
+      stock("MS", "Morgan Stanley", "NYSE", "Investment Banking", 0, 0, [], "New York, United States", 4),
+      stock("V", "Visa", "NYSE", "Payments", 0, 0, [], "San Francisco, United States", 5),
+      stock("MA", "Mastercard", "NYSE", "Payments", 0, 0, [], "Purchase, United States", 6),
+      stock("BLK", "BlackRock", "NYSE", "Asset Management", 0, 0, [], "New York, United States", 7),
+      stock("AXP", "American Express", "NYSE", "Financial Services", 0, 0, [], "New York, United States", 8),
+      stock("C", "Citigroup", "NYSE", "Banking", 0, 0, [], "New York, United States", 9),
+      stock("WFC", "Wells Fargo", "NYSE", "Banking", 0, 0, [], "San Francisco, United States", 10),
+      stock("HSBC", "HSBC Holdings", "NYSE", "Banking", 0, 0, [], "London, United Kingdom", 11),
+      stock("BRK.B", "Berkshire Hathaway", "NYSE", "Conglomerate", 0, 0, [], "Omaha, United States", 12),
     ],
     investments: [], payments: [], ledger: [], withdrawals: [], manualDeposits: [], exchange: [], commissions: [], tickets: [], spotlights: [], partners: [], loginHistory: [],
     notifications: [], updates: [], questions: [], announcements: [],
@@ -431,7 +489,7 @@ export function seedState(): State {
       { id: "faq_2", q: "Are returns guaranteed?", a: "No. Every project shows a target return set by our team. Target returns are not guaranteed and investing involves risk, including possible loss of capital." },
       { id: "faq_3", q: "When do I receive my money back?", a: "At the end of your chosen term your investment enters the settlement queue. After team review, principal plus any approved return is credited to your balance, and you can request a withdrawal." },
       { id: "faq_4", q: "What are the market prices on this site?", a: "The stock market section is a professional watchlist. Prices are reference prices maintained by our team and may differ from the live exchange price at the moment you view them. Listing a company does not imply any affiliation with that company." },
-      { id: "faq_5", q: "How does the partnership commission work?", a: "Every client receives an invitation link and code. When an invited client investment is paid and activated, partnership commission is credited to the direct partner and to the next two partnership circles above at the rates published in the client panel. Commission appears in the ledger and in the team page." },
+      { id: "faq_5", q: "How does the partnership commission work?", a: "Every client receives an invitation link and code. When an invited client investment is paid and activated, partnership commission is credited to the direct inviter only, one layer, at the percentage published in the client panel. Commission appears in the ledger and in the team page." },
       { id: "faq_6", q: "What is the minimum investment?", a: "Share projects start from 1000 dollars unless our team sets a different minimum on a project page. The project page always shows the exact minimum before you confirm." },
       { id: "faq_7", q: "How do withdrawals work?", a: "Submit a withdrawal request from your wallet with your crypto wallet address and your authenticator code. When email verification is switched on, a code sent to your email is also required. Our team reviews, approves and completes it manually, then records the transaction reference in your panel." },
     ],
@@ -444,7 +502,7 @@ export function normalizeState(raw: unknown): State {
   if (!raw || typeof raw !== "object") return seed;
   const s = raw as State;
   s.settings = { ...seed.settings, ...(s.settings || {}) };
-  for (const k of ["users", "projects", "stocks", "investments", "payments", "ledger", "withdrawals", "manualDeposits", "exchange", "notifications", "updates", "questions", "announcements", "faqs", "audit", "sessions", "commissions", "tickets", "spotlights", "partners", "loginHistory", "emailCodes"] as const) {
+  for (const k of ["users", "projects", "stocks", "investments", "payments", "ledger", "withdrawals", "manualDeposits", "exchange", "notifications", "updates", "questions", "announcements", "faqs", "audit", "sessions", "commissions", "tickets", "spotlights", "partners", "loginHistory", "emailCodes", "trustedDevices"] as const) {
     if (!Array.isArray(s[k])) (s as unknown as Record<string, unknown>)[k] = seed[k];
   }
   if (!s.settings.checkoutMode) s.settings.checkoutMode = "qr";
@@ -457,7 +515,28 @@ export function normalizeState(raw: unknown): State {
     pay.payAmount = pay.payAmount || ""; pay.address = pay.address || "";
     pay.expiresAt = pay.expiresAt || ""; pay.txHash = pay.txHash || ""; pay.txDetails = pay.txDetails || ""; pay.reviewState = pay.reviewState || "";
   }
-  if (!Array.isArray(s.settings.referralRates) || s.settings.referralRates.length !== 3) s.settings.referralRates = [5, 3, 2];
+  if (!Array.isArray(s.settings.referralRates) || s.settings.referralRates.length !== 3) s.settings.referralRates = [8, 0, 0];
+  if (typeof s.settings.profitUnlockDays !== "number" || s.settings.profitUnlockDays < 0) s.settings.profitUnlockDays = 7;
+  if (typeof s.settings.invitationPartnershipPct !== "number") s.settings.invitationPartnershipPct = 8;
+  for (const inv of s.investments) {
+    if (typeof inv.profitMovedCents !== "number") inv.profitMovedCents = 0;
+    if (inv.profitMovedAt === undefined) inv.profitMovedAt = "";
+  }
+  for (const pr of s.projects) {
+    const seedProject = seed.projects.find((x) => x.ticker === pr.ticker);
+    if (!pr.city) pr.city = seedProject?.city || "";
+    if (pr.topListed === undefined) pr.topListed = Boolean(pr.featured || seedProject?.topListed);
+  }
+  for (const st of s.stocks) {
+    if (st.location === undefined) st.location = st.country || "";
+    if (typeof st.rankOrder !== "number") st.rankOrder = 100;
+    if (st.visible === undefined) st.visible = true;
+    if (st.listingChecked === undefined) st.listingChecked = false;
+  }
+  for (const seedStock of seed.stocks) {
+    if (!s.stocks.some((x) => x.ticker === seedStock.ticker)) s.stocks.push(seedStock);
+  }
+  s.trustedDevices = (s.trustedDevices || []).filter((d) => d && d.expiresAt > new Date().toISOString());
   for (const u of s.users) {
     if (u.commissionOverride === undefined) u.commissionOverride = null;
     if (!Array.isArray(u.permissions)) u.permissions = u.role === "admin" ? ["all"] : [];
@@ -761,6 +840,7 @@ export function decideManualDeposit(
       `Manual deposit approved. USDT ${deposit.network} transaction ${deposit.txHash}`);
     notify(state, owner.id, "Deposit approved",
       `${fmtUsd(deposit.amountCents)} was added to your wallet balance. You can now buy shares from balance.`);
+    payDepositPartnership(state, owner, deposit.amountCents, deposit.id);
     audit(state, actorEmail, "manual_deposit_approve",
       `${deposit.id} ${fmtUsd(deposit.amountCents)} credited to ${owner.email}. Transaction ${deposit.txHash}`);
     runAutoInvest(state, owner);

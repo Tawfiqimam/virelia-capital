@@ -71,6 +71,7 @@ export function applyOwnerRecovery(
   }
   owner.passHash = hashPassword(input.newPassword);
   state.sessions = state.sessions.filter((s) => s.userId !== owner.id);
+  state.trustedDevices = (state.trustedDevices || []).filter((d) => d.userId !== owner.id);
   rec.usedAt = nowIso();
   rec.attempts = 0;
   rec.lockedUntil = "";

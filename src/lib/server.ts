@@ -7,7 +7,7 @@ import { cleanFrontText, cleanInviteText } from "./frontText";
 import { loadState, storageKind } from "./store";
 import {
   clubTierFor, gatewayCheckoutAvailable, initialsOf, investorRanking, projectBackers, projectRaisedCents,
-  transparencyStats, type State, type User,
+  transparencyStats, profitUnlockAt, type State, type User,
 } from "./core";
 
 export const SESSION_COOKIE = "virelia_session";
@@ -75,6 +75,7 @@ export function publicView(state: State) {
       maintenance: s.maintenance, minInvestmentCents: s.minInvestmentCents,
       referralEnabled: s.referralEnabled, referralRates: s.referralRates,
       referralMinInvestmentCents: s.referralMinInvestmentCents,
+      profitUnlockDays: s.profitUnlockDays ?? 7, invitationPartnershipPct: s.invitationPartnershipPct ?? 8,
       checkoutMode: s.checkoutMode, enableBep20: s.enableBep20, enableTrc20: s.enableTrc20,
       paymentLifetimeMinutes: s.paymentLifetimeMinutes,
       aboutText: cleanFrontText(s.aboutText), howSteps: cleanList(s.howSteps, ["title", "text"]), footerText: cleanFrontText(s.footerText),
@@ -88,10 +89,10 @@ export function publicView(state: State) {
       emailVerificationEnabled: s.emailVerificationEnabled === true,
       sandbox: s.oxapaySandbox,
     },
-    projects: cleanList(state.projects.filter((p) => p.status !== "draft" && p.status !== "archived").sort((a, b) => a.sortOrder - b.sortOrder).map((p) => ({
+    projects: cleanList(state.projects.filter((p) => p.status !== "draft" && p.status !== "archived").sort((a, b) => Number(b.topListed) - Number(a.topListed) || a.sortOrder - b.sortOrder).map((p) => ({
       ...p, raisedCents: projectRaisedCents(state, p.id), backers: projectBackers(state, p.id),
-    })), ["name", "company", "sector", "country", "description", "ticker"]),
-    stocks: cleanList(state.stocks.filter((x) => x.status !== "draft" && x.status !== "archived"), ["name", "company", "sector", "ticker"]),
+    })), ["name", "company", "sector", "country", "city", "description", "ticker"]),
+    stocks: cleanList(state.stocks.filter((x) => x.status !== "draft" && x.status !== "archived" && x.visible !== false).sort((a, b) => (a.rankOrder || 100) - (b.rankOrder || 100)), ["company", "sector", "ticker", "location"]),
     faqs: cleanList(state.faqs, ["q", "a"]),
     announcements: cleanList(state.announcements.filter((a) => a.active && (!a.startsAt || a.startsAt <= now) && (!a.endsAt || a.endsAt >= now)), ["title", "body"]),
     updates: cleanList(state.updates.slice(0, 50), ["title", "body"]),
@@ -111,7 +112,8 @@ export function clientView(state: State, user: User) {
   void _ph;
   return {
     user: { ...safeUser, clubTier: clubTierFor(state, user.id) },
-    investments: mine,
+    investments: mine.map((i) => ({ ...i, profitUnlockAt: profitUnlockAt(state, i) })),
+    trustedDeviceCount: state.trustedDevices.filter((d) => d.userId === user.id && d.expiresAt > new Date().toISOString()).length,
     payments: state.payments.filter((p) => p.userId === user.id).slice(0, 50),
     manualDeposits: state.manualDeposits.filter((d) => d.userId === user.id).slice(0, 50),
     manualDeposit: {
@@ -127,8 +129,8 @@ export function clientView(state: State, user: User) {
     questions: state.questions.filter((q) => q.userId === user.id),
     referrals: state.users.filter((u) => u.referredBy === user.id)
       .map((u) => ({ name: u.name, email: u.email.replace(/(.).+(@.+)/, "$1***$2"), joinedAt: u.createdAt, firstPaidDone: u.firstPaidDone })),
-    team: teamTree(state, user.id, 3),
-    teamCounts: [1, 2, 3].map((level) => countLevel(state, user.id, level)),
+    team: teamTree(state, user.id, 1),
+    teamCounts: [countLevel(state, user.id, 1)],
     upline: (() => { const up = state.users.find((u) => u.id === user.referredBy);
       return up ? { name: up.name, referralCode: up.referralCode } : null; })(),
     commissions: state.commissions.filter((c) => c.earnerId === user.id).slice(0, 100)
@@ -242,13 +244,13 @@ export function adminView(state: State) {
       exchange: state.exchange.filter((e) => e.status === "pending_approval").length,
     },
     referralStats: {
-      perLevelCents: [1, 2, 3].map((level) => state.commissions
+      perLevelCents: [1].map((level) => state.commissions
         .filter((c) => c.level === level && c.status === "credited")
         .reduce((sum, c) => sum + c.amountCents, 0)),
       topReferrers: state.users.filter((u) => u.role === "client" || u.role === "admin").map((u) => ({
         id: u.id, name: u.name, email: u.email, referralCode: u.referralCode,
         directReferrals: state.users.filter((x) => x.referredBy === u.id).length,
-        teamSize: countLevel(state, u.id, 1) + countLevel(state, u.id, 2) + countLevel(state, u.id, 3),
+        teamSize: countLevel(state, u.id, 1),
         commissionCents: state.commissions.filter((c) => c.earnerId === u.id && c.status === "credited")
           .reduce((sum, c) => sum + c.amountCents, 0),
       })).sort((a, b) => b.commissionCents - a.commissionCents).slice(0, 10),

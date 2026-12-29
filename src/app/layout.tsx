@@ -87,7 +87,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <div className="tickertrack">
               {ticker.map((st, i) => (
                 <span className="tickitem" key={st.id + i}>
-                  <b>{st.ticker}</b><span>{fmtUsd(st.priceCents)}</span><Change pct={st.changePct} />
+                  <b>{st.ticker}</b>{st.priceCents > 0 ? <><span>{fmtUsd(st.priceCents)}</span><Change pct={st.changePct} /></> : <span>{st.company}</span>}
                 </span>
               ))}
             </div>
